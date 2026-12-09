@@ -7,7 +7,7 @@
 import * as XLSX from 'xlsx';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, type TipoDia } from '../src/engine';
+import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, resolveDemandParams, type DafRow, type TipoDia } from '../src/engine';
 
 const dir = process.argv[2];
 const hoje = new Date((process.argv[3] ?? new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');
@@ -32,19 +32,39 @@ const bloqueados = new Set(
 const dem = dailyDemand(orders, explosionFactors(bom));
 console.log(`Estrutura: ${bom.length} linhas | Carteira: ${orders.length} linhas | Itens com demanda: ${dem.size} | Dias bloqueados: ${bloqueados.size}`);
 
+// Parâmetros por item: espelho do cadastro atual (ajustes.xlsx) + DAF vigente (daf.xlsx)
+const cadastro = new Map<string, { diasDemanda?: number; tipoDia?: TipoDia }>();
+for (const r of sheet('5.Arquivos Manuais/ajustes.xlsx'))
+  if (r.MATERIAL) cadastro.set(String(r.MATERIAL), { diasDemanda: num(r['DIAS DEMANDA']), tipoDia: r['TIPO DE DIAS'] as TipoDia });
+const daf: DafRow[] = sheet('5.Arquivos Manuais/daf.xlsx').flatMap((r) => {
+  const inicio = toUtc(r['DT.INÍCIO']), fim = toUtc(r['DT.FIM']);
+  return inicio && fim ? [{ material: String(r['CÓDIGO']), inicio, fim, fator: num(r['%']) }] : [];
+});
+
 const params = sheet('4.Relatorios Python/parametros.xlsx');
 const close = (a: number, b: number) => Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b));
-const h30 = horizonDays(hoje, 30, bloqueados, 'CORRIDO');
-let antigoOk = 0, comDemanda = 0, somaNovo = 0, somaAntigo = 0, dentro10 = 0;
+let okN = 0, okCompat = 0, okDaf = 0, okCfg = 0, comDemanda = 0, somaNovo = 0, somaAntigo = 0;
 for (const r of params) {
   const mat = String(r.Material);
-  const n = num(r.DIAS_DEMANDA), tipo = (r.TIPO_DIA as TipoDia) ?? 'CORRIDO';
+  const p = resolveDemandParams(mat, String(r.TIPO_MATERIAL), hoje, cadastro, daf);
+  if (p.diasDemanda === num(r.DIAS_DEMANDA) && p.tipoDia === r.TIPO_DIA) okCfg++;
+  if (close(p.daf, num(r.DAF))) okDaf++;
   const antigo = num(r.MEDIA_CARTEIRA);
-  const recalcAntigo = n > 0 ? aduFromDemand(dem.get(mat), horizonDays(hoje, n, bloqueados, tipo)).adu : 0;
-  if (close(recalcAntigo, antigo)) antigoOk++;
-  const novo = aduFromDemand(dem.get(mat), h30).adu;
-  if (antigo > 0) { comDemanda++; somaNovo += novo; somaAntigo += antigo; if (Math.abs(novo / antigo - 1) < 0.1) dentro10++; }
+  const novo = p.diasDemanda > 0 ? aduFromDemand(dem.get(mat), horizonDays(hoje, p.diasDemanda, bloqueados, p.tipoDia)).adu : 0;
+  if (close(novo, antigo)) okN++;
+  // Modo compatível: o modelo antigo soma N+1 dias do horizonte (incluindo fins de semana entre eles) e divide por N
+  let compat = 0;
+  if (p.diasDemanda > 0) {
+    const h = horizonDays(hoje, p.diasDemanda + 1, bloqueados, p.tipoDia);
+    const fim = h[h.length - 1];
+    const all = horizonDays(hoje, 4000, bloqueados, 'CORRIDO').filter((k) => k <= fim);
+    compat = aduFromDemand(dem.get(mat), all).total / p.diasDemanda;
+  }
+  if (close(compat, antigo)) okCompat++;
+  if (antigo > 0) { comDemanda++; somaNovo += novo; somaAntigo += antigo; }
 }
 const pct = (a: number, b: number) => ((100 * a) / b).toFixed(1) + '%';
-console.log(`Janela antiga reproduzida (média de carteira): ${pct(antigoOk, params.length)} de ${params.length} itens`);
-console.log(`ADU 30 dias corridos vs antigo: ${pct(dentro10, comDemanda)} dos itens com demanda ficam a ±10%; ADU total novo/antigo = ${(somaNovo / somaAntigo).toFixed(3)}`);
+console.log(`Parâmetros espelhados (dias + tipo de dia): ${pct(okCfg, params.length)} | DAF vigente: ${pct(okDaf, params.length)}`);
+console.log(`ADU regra limpa (N dias / N) igual ao antigo: ${pct(okN, params.length)}`);
+console.log(`ADU modo compatível (N+1 dias / N) igual ao antigo: ${pct(okCompat, params.length)}`);
+console.log(`ADU total limpo/antigo = ${(somaNovo / somaAntigo).toFixed(3)}`);

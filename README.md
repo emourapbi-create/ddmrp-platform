@@ -20,7 +20,8 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 
 ## Demanda e ADU (piloto)
 - Demanda diária = carteira (demanda.xlsx, Quantidade pendente por Data de remessa) + explosão pela estrutura.xlsx. A Quantidade Unitária do SAP já vem acumulada por unidade do produto de topo.
-- ADU = demanda dos próximos 30 dias / 30, pulando os dias bloqueados de calendario.xlsx. Desvio = desvio-padrão populacional dos 30 dias.
+- ADU = demanda dos próximos N dias / N, pulando os dias bloqueados de calendario.xlsx. N e o tipo de dia (corrido/útil) são parâmetros por item, espelhados de ajustes.xlsx; sem cadastro, N = 30 e matéria-prima em dias corridos, demais em úteis.
+- DAF por item, vigente na data (daf.xlsx). ADU ajustado = ADU × DAF. Desvio = desvio-padrão populacional dos 30 dias.
 - Reservas não entram.
 - `scripts/adu-from-sap.ts` roda isso nos XLSX do SAP e compara com o modelo antigo.
 

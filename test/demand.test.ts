@@ -34,3 +34,20 @@ describe('demanda por carteira + explosão', () => {
     expect(pastDue(dem.get('MP'), d('2026-12-09'))).toBe(1);
   });
 });
+
+import { dafVigente, resolveDemandParams, tipoDiaPadrao } from '../src/engine';
+describe('parâmetros de demanda por item', () => {
+  it('padrão: MP corrido, demais úteis, 30 dias', () => {
+    expect(tipoDiaPadrao('MATERIA-PRIMA')).toBe('CORRIDO');
+    expect(tipoDiaPadrao('MP')).toBe('CORRIDO');
+    expect(tipoDiaPadrao('MANUFATURADO')).toBe('UTIL');
+    const p = resolveDemandParams('X', 'PRODUTO-PRONTO', d('2026-12-09'), new Map(), []);
+    expect(p).toEqual({ material: 'X', diasDemanda: 30, tipoDia: 'UTIL', daf: 1 });
+  });
+  it('cadastro do item e DAF vigente prevalecem', () => {
+    const daf = [{ material: 'X', inicio: d('2026-12-01'), fim: d('2026-12-31'), fator: 1.2 }];
+    expect(dafVigente(daf, 'X', d('2027-01-02'))).toBe(1);
+    const p = resolveDemandParams('X', 'MATERIA-PRIMA', d('2026-12-09'), new Map([['X', { diasDemanda: 60 }]]), daf);
+    expect(p).toEqual({ material: 'X', diasDemanda: 60, tipoDia: 'CORRIDO', daf: 1.2 });
+  });
+});
