@@ -1,0 +1,27 @@
+# Plataforma DDMRP
+
+Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
+
+## Estrutura
+- `src/engine/` — motor puro em TypeScript (sem dependência de interface). Roda no navegador (artefato do piloto) e depois num servidor.
+- `scripts/parity.ts` — compara o motor com `4.Relatorios Python/parametros.xlsx` do modelo atual.
+- `test/` — testes unitários (vitest).
+
+## Regras implementadas (validadas em 09/12/2026, 4.492 itens)
+| Etapa | Regra |
+| --- | --- |
+| DLT | LT FAB + LT NEST + LT TERC + Ciclo DDMRP + TEM + PEP + LT PMP |
+| ADU | (média carteira + média consumo) × DAF |
+| Variabilidade | desvio / ADU; L se < VAR LIM INF, H se > VAR LIM SUP, senão M; ADU = 0 → M |
+| Lead time | S se DLT ≤ DLT LIM INF, L se DLT > DLT LIM SUP, senão M |
+| Zonas | Y = ADU×DLT; R1 = Y×fator LT; R2 = R1×fator var; G = máx(MOQ, ADU×ciclo desejado, R1), 0 sem ADU |
+| Fluxo líquido | estoque + ordens abertas − demanda qualificada |
+| NIP | 0 se TOG = 0 ou FL > TOY; senão round(TOG − FL) (negativo = excesso) |
+
+## Uso
+```
+npm install
+npm test
+npx tsx scripts/parity.ts "C:\caminho\para\09.12.2026 - DDPMP"
+```
+Os arquivos de dados da empresa não entram no repositório.
