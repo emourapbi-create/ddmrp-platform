@@ -18,6 +18,10 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 | Fluxo líquido | estoque + ordens abertas − demanda qualificada |
 | NIP | 0 se TOG = 0 ou FL > TOY; senão round(TOG − FL) (negativo = excesso) |
 
+## Fora do escopo por enquanto
+- Demanda de pico (picos qualificados) não entra no fluxo líquido.
+- Itens com planejamento PMP não são calculados.
+
 ## Uso
 ```
 npm install
