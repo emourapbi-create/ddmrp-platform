@@ -23,7 +23,12 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 - ADU = demanda dos próximos N dias / N, pulando os dias bloqueados de calendario.xlsx. N e o tipo de dia (corrido/útil) são parâmetros por item, espelhados de ajustes.xlsx; sem cadastro, N = 30 e matéria-prima em dias corridos, demais em úteis.
 - DAF por item, vigente na data (daf.xlsx). ADU ajustado = ADU × DAF. Desvio = desvio-padrão populacional dos 30 dias.
 - Reservas não entram.
-- `scripts/adu-from-sap.ts` roda isso nos XLSX do SAP e compara com o modelo antigo.
+- `scripts/from-sap.ts` roda isso nos XLSX do SAP e compara com o modelo antigo.
+
+## Posição (piloto)
+- Estoque = Utilização livre + Controle de qualidade, só linhas com depósito.
+- Ordens abertas = apenas NIPs (nips.XLSX). OPs e OCs ficam fora por ora.
+- Demanda qualificada = carteira (própria + explodida) em atraso + do dia.
 
 ## Fora do escopo por enquanto
 - Demanda de pico (picos qualificados) não entra no fluxo líquido.

@@ -2,12 +2,12 @@
  * Calcula a demanda (carteira + explosão da estrutura) direto dos XLSX do SAP e:
  *  1) confere a explosão reproduzindo a janela antiga (DIAS_DEMANDA / TIPO_DIA por item);
  *  2) calcula o ADU do piloto (30 dias corridos, sem dias bloqueados) e compara com o antigo.
- * Uso: npx tsx scripts/adu-from-sap.ts <pasta-do-dia> [AAAA-MM-DD]
+ * Uso: npx tsx scripts/from-sap.ts <pasta-do-dia> [AAAA-MM-DD]
  */
 import * as XLSX from 'xlsx';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, resolveDemandParams, type DafRow, type TipoDia } from '../src/engine';
+import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, resolveDemandParams, stockByItem, nipsByItem, qualifiedDemand, type DafRow, type TipoDia } from '../src/engine';
 
 const dir = process.argv[2];
 const hoje = new Date((process.argv[3] ?? new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');
@@ -68,3 +68,20 @@ console.log(`Parâmetros espelhados (dias + tipo de dia): ${pct(okCfg, params.le
 console.log(`ADU regra limpa (N dias / N) igual ao antigo: ${pct(okN, params.length)}`);
 console.log(`ADU modo compatível (N+1 dias / N) igual ao antigo: ${pct(okCompat, params.length)}`);
 console.log(`ADU total limpo/antigo = ${(somaNovo / somaAntigo).toFixed(3)}`);
+
+// Posição: estoque, NIPs e demanda qualificada
+const estoque = stockByItem(sheet('0.Relatorios SAP/estoque.XLSX').map((r) => ({
+  material: String(r.Material), deposito: r['Depósito'] ? String(r['Depósito']) : null,
+  livre: num(r['Utilização livre']), qualidade: num(r['Controle qualidade']),
+})));
+const nips = nipsByItem(sheet('0.Relatorios SAP/nips.XLSX').map((r) => ({ material: String(r.Material), qtd: num(r['Qtd.plan.']) })));
+let okE = 0, okN2 = 0, okFl = 0;
+for (const r of params) {
+  const mat = String(r.Material);
+  const e = estoque.get(mat) ?? 0, n = nips.get(mat) ?? 0;
+  if (close(e, num(r.ESTOQUE))) okE++;
+  if (close(n, num(r.NIPs))) okN2++;
+  const fl = e + n - qualifiedDemand(dem.get(mat), hoje);
+  if (close(fl, num(r.FLUXO_LIQUIDO))) okFl++;
+}
+console.log(`Estoque igual ao antigo: ${pct(okE, params.length)} | NIPs: ${pct(okN2, params.length)} | Fluxo líquido: ${pct(okFl, params.length)}`);
