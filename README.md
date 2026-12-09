@@ -18,6 +18,12 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 | Fluxo líquido | estoque + ordens abertas − demanda qualificada |
 | NIP | 0 se TOG = 0 ou FL > TOY; senão round(TOG − FL) (negativo = excesso) |
 
+## Demanda e ADU (piloto)
+- Demanda diária = carteira (demanda.xlsx, Quantidade pendente por Data de remessa) + explosão pela estrutura.xlsx. A Quantidade Unitária do SAP já vem acumulada por unidade do produto de topo.
+- ADU = demanda dos próximos 30 dias / 30, pulando os dias bloqueados de calendario.xlsx. Desvio = desvio-padrão populacional dos 30 dias.
+- Reservas não entram.
+- `scripts/adu-from-sap.ts` roda isso nos XLSX do SAP e compara com o modelo antigo.
+
 ## Fora do escopo por enquanto
 - Demanda de pico (picos qualificados) não entra no fluxo líquido.
 - Itens com planejamento PMP não são calculados.

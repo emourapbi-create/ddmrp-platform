@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, pastDue } from '../src/engine';
+
+const d = (s: string) => new Date(s + 'T00:00:00Z');
+
+describe('demanda por carteira + explosão', () => {
+  const bom = [
+    { pai: 'PA', nivel: 1, componente: 'SUB', qtd: 2 },
+    { pai: 'PA', nivel: 2, componente: 'MP', qtd: 0.5 },
+    { pai: 'PB', nivel: 1, componente: 'MP', qtd: 1 },
+  ];
+  const orders = [
+    { material: 'PA', data: d('2026-12-09'), qtd: 10 },
+    { material: 'PB', data: d('2026-12-10'), qtd: 4 },
+    { material: 'PA', data: d('2026-11-30'), qtd: 2 },
+  ];
+  const dem = dailyDemand(orders, explosionFactors(bom));
+
+  it('explode usando a quantidade já acumulada', () => {
+    expect(dem.get('SUB')!.get('2026-12-09')).toBe(20);
+    expect(dem.get('MP')!.get('2026-12-09')).toBe(5);
+    expect(dem.get('MP')!.get('2026-12-10')).toBe(4);
+  });
+  it('horizonte pula dias bloqueados', () => {
+    const h = horizonDays(d('2026-12-19'), 3, new Set(['2026-12-21', '2026-12-22']));
+    expect(h).toEqual(['2026-12-19', '2026-12-20', '2026-12-23']);
+    expect(horizonDays(d('2026-12-19'), 2, new Set(), 'UTIL')).toEqual(['2026-12-21', '2026-12-22']);
+  });
+  it('ADU de 30 dias e atraso', () => {
+    const h = horizonDays(d('2026-12-09'), 30, new Set());
+    const r = aduFromDemand(dem.get('MP'), h);
+    expect(r.total).toBe(9);
+    expect(r.adu).toBeCloseTo(0.3, 9);
+    expect(pastDue(dem.get('MP'), d('2026-12-09'))).toBe(1);
+  });
+});
