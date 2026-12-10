@@ -49,6 +49,8 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
   const nips = nipsByItem(inp.nips);
   const cadastroParams = new Map(inp.ajustes.map((a) => [a.material, { diasDemanda: a.diasDemanda, tipoDia: a.tipoDia }]));
   const horizontes = new Map<string, string[]>();
+  // O horizonte do ADU começa no dia seguinte à data de referência: a carteira do próprio dia não entra (igual ao modelo de referência).
+  const inicioAdu = new Date(inp.hoje.getTime() + 86_400_000);
 
   const out: PilotRow[] = [];
   for (const it0 of itens) {
@@ -58,7 +60,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const p0 = resolveDemandParams(it.material, it.tipoMaterial, inp.hoje, cadastroParams, inp.daf);
     const p = applyItemParams(p0, ip && { diasDemanda: ip.diasDemanda, tipoDia: ip.tipoDia, daf: ip.daf });
     const hk = `${p.diasDemanda}|${p.tipoDia}`;
-    if (!horizontes.has(hk)) horizontes.set(hk, horizonDays(inp.hoje, p.diasDemanda, inp.bloqueados, p.tipoDia));
+    if (!horizontes.has(hk)) horizontes.set(hk, horizonDays(inicioAdu, p.diasDemanda, inp.bloqueados, p.tipoDia));
     const byDay = dem.get(it.material);
     const serie: Array<[string, number]> = byDay ? horizontes.get(hk)!.flatMap((k) => (byDay.get(k) ? [[k, byDay.get(k)!] as [string, number]] : [])) : [];
     const a = inp.aduOverride?.get(it.material)
