@@ -409,3 +409,18 @@ export function bufferComDaf(r: AppRow, k: number) {
   const disparo = tog > 0 && r.fl <= toy ? Math.max(0, Math.round(tog - r.fl)) : 0;
   return { adu, tor, toy, tog, R, Y, G, medio: R + G / 2, disparo };
 }
+
+/** Parâmetros manuais do item (antigo ajustes.xlsx): lead times, ciclos, horizonte do ADU, tipo de dia e se entra no cálculo. */
+export interface AjusteCad {
+  m: string; d?: string; calc: string;
+  ltFab: number; ltNest: number; ltTerc: number; cicloDdmrp: number; ltPmp: number; cicloDes: number;
+  diasDem: number; tipoDia: 'CORRIDO' | 'UTIL';
+}
+export interface AjustesMeta { n: number; chunks: number; at: string; by: string }
+/** Linha compacta para o banco: [m, d, calc, ltFab, ltNest, ltTerc, cicloDdmrp, ltPmp, cicloDes, diasDem, tipoDia (C/U)]. */
+export const ajPack = (a: AjusteCad): Array<string | number> => [a.m, a.d ?? '', a.calc, a.ltFab, a.ltNest, a.ltTerc, a.cicloDdmrp, a.ltPmp, a.cicloDes, a.diasDem, a.tipoDia === 'CORRIDO' ? 'C' : 'U'];
+export const ajUnpack = (x: any[]): AjusteCad => ({ m: String(x[0]), ...(x[1] ? { d: String(x[1]) } : {}), calc: String(x[2]), ltFab: +x[3] || 0, ltNest: +x[4] || 0, ltTerc: +x[5] || 0,
+  cicloDdmrp: +x[6] || 0, ltPmp: +x[7] || 0, cicloDes: +x[8] || 0, diasDem: +x[9] || 0, tipoDia: x[10] === 'C' ? 'CORRIDO' : 'UTIL' });
+/** Para o motor (AjusteRow). */
+export const ajToEngine = (a: AjusteCad) => ({ material: a.m, calcular: a.calc, ltFab: a.ltFab, ltNest: a.ltNest, ltTerc: a.ltTerc, cicloDdmrp: a.cicloDdmrp,
+  cicloDesejado: a.cicloDes, ltPmp: a.ltPmp, diasDemanda: a.diasDem, tipoDia: a.tipoDia });

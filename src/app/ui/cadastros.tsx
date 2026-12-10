@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FactorProfile } from '../../engine';
 import { Perfis } from './perfis';
+import { Ajustes } from './ajustes';
 import { DIAS_MAX, limiteDias, type Grupo, type LimiteDias } from '../model';
 import { TIPO_LABEL } from './perfis';
 import type { Ctx } from './ctx';
 import { cod, fdt, nf } from './parts';
 
-type Sec = 'grupos' | 'perfis' | 'limites' | 'itens';
-const SECS: Array<[Sec, string]> = [['perfis', 'Perfis de buffer'], ['limites', 'Limite de cobertura'], ['grupos', 'Grupos de planejamento'], ['itens', 'Itens alterados']];
+type Sec = 'grupos' | 'perfis' | 'ajustes' | 'limites' | 'itens';
+const SECS: Array<[Sec, string]> = [['perfis', 'Perfis de buffer'], ['ajustes', 'Parâmetros dos itens'], ['limites', 'Limite de cobertura'], ['grupos', 'Grupos de planejamento'], ['itens', 'Itens alterados']];
 
 /** Colunas do perfil na ordem da planilha: faixas de DLT e de variabilidade com seus fatores. */
 export const PCOLS: Array<[keyof FactorProfile, string, string]> = [
@@ -26,7 +27,7 @@ export function Cadastros({ ctx }: { ctx: Ctx }) {
       <nav class="subtabs" aria-label="Cadastros">
         {SECS.map(([k, l]) => <button type="button" class={sec === k ? 'on' : ''} aria-pressed={sec === k} onClick={() => setSec(k)}>{l}</button>)}
       </nav>
-      {sec === 'grupos' ? <Grupos ctx={ctx} /> : sec === 'perfis' ? <Perfis ctx={ctx} /> : sec === 'limites' ? <Limites ctx={ctx} /> : <ItensAlterados ctx={ctx} />}
+      {sec === 'grupos' ? <Grupos ctx={ctx} /> : sec === 'perfis' ? <Perfis ctx={ctx} /> : sec === 'limites' ? <Limites ctx={ctx} /> : sec === 'ajustes' ? <Ajustes ctx={ctx} /> : <ItensAlterados ctx={ctx} />}
     </section>
   );
 }

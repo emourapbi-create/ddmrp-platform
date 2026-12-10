@@ -1,0 +1,125 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import type { AjusteCad, AjustesMeta } from '../model';
+import type { Ctx } from './ctx';
+import { useSaver } from './cadastros';
+import { Multi, Pager, cod, fdt, has, nf0, sel as selOf, NONE } from './parts';
+
+const PS = 100;
+const NUMK: Array<[keyof AjusteCad, string, string]> = [
+  ['ltFab', 'LT fab.', 'Lead time de fabricação (dias)'], ['ltNest', 'LT nest', 'Lead time de nesting (dias)'], ['ltTerc', 'LT terc.', 'Lead time de terceiros (dias)'],
+  ['cicloDdmrp', 'Ciclo DDMRP', 'Ciclo que soma ao DLT (dias)'], ['ltPmp', 'LT PMP', 'Lead time PMP (dias)'], ['cicloDes', 'Ciclo desej.', 'Ciclo de pedido desejado: verde = ADU × ciclo (dias)'],
+  ['diasDem', 'Dias ADU', 'Horizonte de demanda do ADU'],
+];
+const CALCS: Array<[string, string]> = [['DDMRP', 'DDMRP'], ['MRP', 'MRP'], ['PMP', 'PMP']];
+const TIPOS: Array<[string, string]> = [['UTIL', 'Úteis'], ['CORRIDO', 'Corridos']];
+const vazio = (): AjusteCad => ({ m: '', calc: 'DDMRP', ltFab: 0, ltNest: 0, ltTerc: 0, cicloDdmrp: 0, ltPmp: 0, cicloDes: 10, diasDem: 25, tipoDia: 'UTIL' });
+
+/** Cadastro dos parâmetros dos itens (antigo ajustes.xlsx). Substitui o arquivo na carga do dia; dá para importar uma base nova. */
+export function Ajustes({ ctx }: { ctx: Ctx }) {
+  const sv = useSaver(ctx);
+  const [meta, setMeta] = useState<AjustesMeta | null>(null);
+  const [orig, setOrig] = useState<AjusteCad[]>([]);
+  const [list, setList] = useState<AjusteCad[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [imp, setImp] = useState<AjusteCad[] | null>(null);
+  const [q, setQ] = useState(''); const [calc, setCalc] = useState('DDMRP'); const [td, setTd] = useState(''); const [u, setU] = useState('');
+  const [page, setPage] = useState(0);
+  const [novo, setNovo] = useState<AjusteCad>(vazio());
+  const recarrega = () => ctx.store.loadAjustes().then((a) => { setMeta(a.meta); setOrig(a.rows); setList(a.rows); setCarregando(false); }, (e) => { sv.setMsg('Erro: ' + e.message); setCarregando(false); });
+  useEffect(() => { recarrega(); }, [ctx.store]);
+
+  const rowOf = useMemo(() => new Map(ctx.rows.map((r) => [r.m, r])), [ctx.rows]);
+  const origOf = useMemo(() => new Map(orig.map((a) => [a.m, JSON.stringify(a)])), [orig]);
+  const mudou = (a: AjusteCad) => origOf.get(a.m) !== JSON.stringify(a);
+  const nMud = useMemo(() => list.filter(mudou).length + Math.max(0, orig.length - list.length), [list, origOf]);
+  const dirty = nMud > 0 || list.length !== orig.length;
+  const cnt = useMemo(() => { const c: Record<string, number> = { DDMRP: 0, MRP: 0, PMP: 0 }; for (const a of list) c[a.calc] = (c[a.calc] ?? 0) + 1; return c; }, [list]);
+  const us = useMemo(() => [...new Set(ctx.rows.map((r) => r.u).filter(Boolean))].sort().map((x) => [x, x] as [string, string]), [ctx.rows]);
+
+  const view = useMemo(() => list.map((a, i) => ({ a, i })).filter(({ a }) => {
+    if (calc && (calc === NONE || !selOf(calc).includes(a.calc))) return false;
+    if (td && (td === NONE || !selOf(td).includes(a.tipoDia))) return false;
+    if (u && !has(u, rowOf.get(a.m)?.u ?? '')) return false;
+    if (!q) return true;
+    const t = q.trim().toLowerCase();
+    return a.m.toLowerCase().includes(t) || cod(a.m).includes(t.replace(/^0+/, '')) || (a.d ?? rowOf.get(a.m)?.d ?? '').toLowerCase().includes(t);
+  }), [list, q, calc, td, u, rowOf]);
+  const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
+  const slice = view.slice(pg * PS, pg * PS + PS);
+
+  const upd = (i: number, p: Partial<AjusteCad>) => setList(list.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const num = (v: string) => { const n = Number(v.replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : 0; };
+  const salvar = (rows: AjusteCad[], ok: string) => sv.run(async () => {
+    await ctx.store.saveAjustes(rows, ctx.me, (d, t) => sv.setMsg(`Gravando ${d} de ${t}…`));
+    await recarrega(); setImp(null);
+  }, ok);
+  const ler = (f?: File | null) => { if (f) sv.run(async () => setImp(await ctx.lerAjustes(f)), 'Planilha lida. Confira e confirme a substituição.'); };
+  const material = (s: string) => {
+    const t = s.trim(); const hit = ctx.rows.find((r) => r.m === t || cod(r.m) === t.replace(/^0+(?=\d)/, ''));
+    return hit ? hit.m : /^\d+$/.test(t) ? t.padStart(18, '0') : t;
+  };
+  const jaExiste = !!novo.m.trim() && list.some((a) => a.m === material(novo.m));
+  const dlt = (a: AjusteCad) => a.ltFab + a.ltNest + a.ltTerc + a.cicloDdmrp + a.ltPmp;
+
+  return (
+    <div>
+      <p class="note">Parâmetros manuais de cada item: lead times, ciclos, horizonte do ADU e se o item entra no cálculo DDMRP. Este cadastro substitui o ajustes.xlsx da carga do dia.
+        O DLT do item soma estes lead times com TEM e PEP do cadastro SAP. Ajustes feitos na ficha de um item continuam valendo por cima deste cadastro.</p>
+      <div class="kpis k5">
+        <div class="kpi"><b>{nf0.format(list.length)}</b><span>Itens no cadastro</span></div>
+        {CALCS.map(([k]) => <button type="button" class={`kpi ${calc === k ? 'sel' : ''}`} aria-pressed={calc === k} onClick={() => { setCalc(calc === k ? '' : k); setPage(0); }}><b>{nf0.format(cnt[k] ?? 0)}</b><span>{k}</span></button>)}
+        <div class="kpi"><b class="sm">{meta?.at ? fdt(meta.at) : '·'}</b><span>{meta ? `Atualizado por ${ctx.name(meta.by)}` : 'Sem base importada'}</span></div>
+      </div>
+      {!sv.ro && <div class="dafimp">
+        <label class="btnfile">Importar base de parâmetros<input type="file" accept=".xlsx,.xls" onChange={(e) => { ler((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
+        <span class="note">Layout do ajustes.xlsx (MATERIAL, DESCRIÇÃO, LT FAB, LT NEST, LT TERC, Ciclo DDMRP, CICLO DESEJ., DIAS DEMANDA, TIPO DE DIAS, CALCULAR ITEM, LT PMP). Substitui o cadastro inteiro.</span>
+        {imp && <div class="impok">
+          <span><b>{nf0.format(imp.length)}</b> itens lidos ({nf0.format(imp.filter((a) => a.calc === 'DDMRP').length)} DDMRP). Substituir os {nf0.format(orig.length)} itens atuais?</span>
+          <button type="button" class="primary" disabled={sv.busy} onClick={() => salvar(imp, 'Cadastro substituído pela planilha.')}>Substituir cadastro</button>
+          <button type="button" onClick={() => setImp(null)}>Cancelar</button>
+        </div>}
+      </div>}
+      <div class="filters">
+        <div><label class="l" for="aq">Buscar material ou descrição</label><input id="aq" type="search" value={q} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
+        <Multi id="ac" label="Calcular item" value={calc} onChange={(v) => { setCalc(v); setPage(0); }} options={CALCS} all="Todos" />
+        <Multi id="at" label="Tipo de dia" value={td} onChange={(v) => { setTd(v); setPage(0); }} options={TIPOS} all="Todos" />
+        {us.length > 0 && <Multi id="au" label="Unidade (da rodada)" value={u} onChange={(v) => { setU(v); setPage(0); }} options={us} all="Todas" />}
+      </div>
+      {carregando ? <p class="empty" role="status">Carregando o cadastro…</p> : <>
+        <div class="scroll"><table class="ajt">
+          <colgroup><col style={{ width: '22%' }} /><col style={{ width: '9.5%' }} />{NUMK.map(() => <col />)}<col style={{ width: '6%' }} /><col style={{ width: '8%' }} />{!sv.ro && <col style={{ width: '40px' }} />}</colgroup>
+          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="LT fab + nest + terc + ciclo DDMRP + LT PMP (sem TEM e PEP do SAP)">Soma LT</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
+          <tbody>
+            {slice.length ? slice.map(({ a, i }) => {
+              const r = rowOf.get(a.m);
+              return (
+                <tr class={mudou(a) ? 'mud' : ''}>
+                  <td class="it"><div class="it1">{r ? <button type="button" class="link" onClick={() => ctx.open(a.m)}>{cod(a.m)}</button> : cod(a.m)}</div>
+                    <div class="it2" title={a.d ?? r?.d}>{r?.u && <b class="un">{r.u} · </b>}{a.d ?? r?.d ?? ''}</div></td>
+                  <td>{sv.ro ? a.calc : <select aria-label={`Calcular ${cod(a.m)}`} value={a.calc} onChange={(e) => upd(i, { calc: (e.target as HTMLSelectElement).value })}>{CALCS.map(([k, l]) => <option value={k}>{l}</option>)}</select>}</td>
+                  {NUMK.map(([k, l]) => <td class="n">{sv.ro ? nf0.format(a[k] as number) : <input class="qtd" inputMode="decimal" aria-label={`${l} de ${cod(a.m)}`} value={String(a[k])} onChange={(e) => upd(i, { [k]: num((e.target as HTMLInputElement).value) } as any)} />}</td>)}
+                  <td class="n"><b>{nf0.format(dlt(a))}</b></td>
+                  <td>{sv.ro ? (a.tipoDia === 'CORRIDO' ? 'Corridos' : 'Úteis') : <select aria-label={`Tipo de dia de ${cod(a.m)}`} value={a.tipoDia} onChange={(e) => upd(i, { tipoDia: (e.target as HTMLSelectElement).value as any })}>{TIPOS.map(([k, l]) => <option value={k}>{l}</option>)}</select>}</td>
+                  {!sv.ro && <td class="act"><button type="button" class="ico no" title="Remover item do cadastro" aria-label={`Remover ${cod(a.m)}`} onClick={() => setList(list.filter((_, j) => j !== i))}>✗</button></td>}
+                </tr>
+              );
+            }) : <tr><td colSpan={12} class="empty">{list.length ? 'Nenhum item com esses filtros.' : 'Cadastro vazio. Importe a base de parâmetros (ajustes.xlsx).'}</td></tr>}
+          </tbody>
+        </table></div>
+        <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
+      </>}
+      {!sv.ro && !carregando && <form class="ajnovo" onSubmit={(e) => { e.preventDefault(); if (!novo.m.trim() || jaExiste) return; setList([...list, { ...novo, m: material(novo.m), d: novo.d?.trim() || rowOf.get(material(novo.m))?.d }]); setNovo(vazio()); setQ(novo.m.trim()); setCalc(''); }}>
+        <div><label class="l" for="an-m">Novo item (material)</label><input id="an-m" value={novo.m} onInput={(e) => setNovo({ ...novo, m: (e.target as HTMLInputElement).value })} placeholder="Ex.: 1035172" /></div>
+        <div><label class="l" for="an-c">Calcular</label><select id="an-c" value={novo.calc} onChange={(e) => setNovo({ ...novo, calc: (e.target as HTMLSelectElement).value })}>{CALCS.map(([k, l]) => <option value={k}>{l}</option>)}</select></div>
+        {NUMK.map(([k, l]) => <div><label class="l" for={`an-${k}`}>{l}</label><input id={`an-${k}`} class="qtd" inputMode="decimal" value={String(novo[k])} onInput={(e) => setNovo({ ...novo, [k]: num((e.target as HTMLInputElement).value) })} /></div>)}
+        <div><label class="l" for="an-t">Tipo de dia</label><select id="an-t" value={novo.tipoDia} onChange={(e) => setNovo({ ...novo, tipoDia: (e.target as HTMLSelectElement).value as any })}>{TIPOS.map(([k, l]) => <option value={k}>{l}</option>)}</select></div>
+        <button type="submit" disabled={!novo.m.trim() || jaExiste} title={jaExiste ? 'Item já está no cadastro' : ''}>Incluir</button>
+      </form>}
+      <div class="row">
+        {!sv.ro && <button type="button" class="primary" disabled={!dirty || sv.busy} onClick={() => salvar(list, 'Parâmetros salvos. Valem a partir da próxima carga do dia.')}>Salvar parâmetros{nMud ? ` (${nf0.format(nMud)} alterados)` : ''}</button>}
+        {!sv.ro && dirty && <button type="button" onClick={() => setList(orig)}>Descartar</button>}
+        <span class="note" role="status">{sv.ro ? 'Só quem publica a carga altera os parâmetros.' : sv.msg}</span>
+      </div>
+    </div>
+  );
+}

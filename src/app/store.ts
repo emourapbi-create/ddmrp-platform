@@ -14,7 +14,7 @@
  */
 const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
-import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot } from './model';
+import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot, ajPack, ajUnpack, type AjusteCad, type AjustesMeta } from './model';
 
 export interface Store {
   readonly shared: boolean;
@@ -35,6 +35,9 @@ export interface Store {
   clearItem(material: string): Promise<void>;
   /** Fotografias diárias, da mais antiga para a mais recente. */
   listHist(): Promise<Snapshot[]>;
+  /** Cadastro de parâmetros dos itens (antigo ajustes.xlsx), em blocos em cfg/aj-N; resumo em cfg/ajustes. */
+  loadAjustes(): Promise<{ meta: AjustesMeta | null; rows: AjusteCad[] }>;
+  saveAjustes(rows: AjusteCad[], by: string, onProgress?: (d: number, t: number) => void): Promise<void>;
 }
 
 /* ---------------- banco do artefato ---------------- */
@@ -146,6 +149,32 @@ export class DbStore implements Store {
     try { await retry(() => this.db.doc(`itens/${docId(m)}`).delete()); } catch (x) { throw new Error(msg(x)); }
   }
 
+  async loadAjustes() {
+    try {
+      const m = await retry<any>(() => this.db.doc('cfg/ajustes').get());
+      if (!m.exists) return { meta: null, rows: [] };
+      const meta = m.data() as AjustesMeta;
+      const parts = await Promise.all(Array.from({ length: meta.chunks }, (_, i) => retry<any>(() => this.db.doc(`cfg/aj-${i}`).get())));
+      return { meta, rows: parts.flatMap((p: any) => (p.exists ? (p.data().rows as any[][]) : []).map(ajUnpack)) };
+    } catch (e) { throw new Error(msg(e)); }
+  }
+
+  async saveAjustes(rows: AjusteCad[], by: string, onProgress?: (d: number, t: number) => void) {
+    const N = 800, chunks: AjusteCad[][] = [];
+    for (let i = 0; i < rows.length; i += N) chunks.push(rows.slice(i, i + N));
+    try {
+      const old = await this.db.doc('cfg/ajustes').get();
+      const oldN = old.exists ? (old.data() as AjustesMeta).chunks : 0;
+      for (let i = 0; i < chunks.length; i++) {
+        await retry<any>(() => this.db.doc(`cfg/aj-${i}`).set({ rows: chunks[i].map(ajPack) }));
+        onProgress?.(i + 1, chunks.length + 1);
+      }
+      for (let i = chunks.length; i < oldN; i++) await retry<any>(() => this.db.doc(`cfg/aj-${i}`).delete());
+      await retry<any>(() => this.db.doc('cfg/ajustes').set({ n: rows.length, chunks: chunks.length, at: new Date().toISOString(), by }));
+      onProgress?.(chunks.length + 1, chunks.length + 1);
+    } catch (e) { throw new Error(msg(e)); }
+  }
+
   async listHist() {
     const s = await retry<any>(() => this.db.collection('hist').get());
     return (s.docs.map((d: any) => d.data()) as Snapshot[]).filter((x) => x?.id).sort((a, b) => a.id.localeCompare(b.id));
@@ -193,6 +222,9 @@ export class MemoryStore implements Store {
   watchItems(cb: (m: Map<string, ItemEdit>) => void) { this.itemSubs.add(cb); queueMicrotask(() => cb(new Map(this.items))); return () => { this.itemSubs.delete(cb); }; }
   async setItem(e: ItemEdit) { this.items.set(e.m, e); for (const cb of this.itemSubs) cb(new Map(this.items)); }
   async clearItem(m: string) { this.items.delete(m); for (const cb of this.itemSubs) cb(new Map(this.items)); }
+  private aj: { meta: AjustesMeta | null; rows: AjusteCad[] } = { meta: null, rows: ((globalThis as any).__DDMRP_AJ__ ?? []) as AjusteCad[] };
+  async loadAjustes() { return { meta: this.aj.rows.length ? (this.aj.meta ?? { n: this.aj.rows.length, chunks: 1, at: '', by: 'local' }) : null, rows: [...this.aj.rows] }; }
+  async saveAjustes(rows: AjusteCad[], by: string) { this.aj = { meta: { n: rows.length, chunks: 1, at: new Date().toISOString(), by }, rows: [...rows] }; }
   async itemHistory(material: string, runIds: string[]) {
     return runIds.flatMap((run) => { const d = this.dec.get(run)?.get(material); return d ? [{ run, d }] : []; });
   }

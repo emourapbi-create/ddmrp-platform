@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { cargaAprovadas, emptyConfig, limiteDias, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
+import { ajToEngine, cargaAprovadas, emptyConfig, limiteDias, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 import { DbStore, MemoryStore, type Store } from './store';
 import type { Ctx } from './ui/ctx';
 import { Carga, ExportaSap } from './ui/carga';
@@ -140,7 +140,10 @@ function App() {
     const bufs: Record<string, ArrayBuffer> = {};
     for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
     const master = { base: config.base, matriz: config.matriz, itens: [...items.values()].map(({ m, by: _b, at: _a, ...p }) => [m, p]) };
-    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf }, Object.values(bufs), onStep);
+    onStep('Lendo parâmetros dos itens');
+    const aj = await store!.loadAjustes();
+    if (!aj.rows.length) throw new Error('Sem parâmetros dos itens cadastrados. Importe a base em Governança › Cadastros › Parâmetros dos itens.');
+    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf, ajustes: aj.rows.map(ajToEngine) }, Object.values(bufs), onStep);
     return m.rows as AppRow[];
   };
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
@@ -198,6 +201,7 @@ function App() {
     canEditItem: (r) => canDecide && (canPublish || !config.grupos.length || meus.has(r.pl)),
     saveItem: (e) => store!.setItem(e), clearItem: (m) => store!.clearItem(m),
     saveConfig: (k, rows) => store!.saveConfig(k, rows),
+    lerAjustes: async (f) => (await callWorker({ type: 'ajustes', file: await f.arrayBuffer() })).rows,
     lerDaf: async (f) => (await callWorker({ type: 'daf', file: await f.arrayBuffer() })).rows,
     searchUsers: async (q) => {
       const u = caps.current.user;
