@@ -8,7 +8,7 @@ export const NEED: Array<[string, string]> = [
   ['calendario', 'calendario.xlsx'],
 ];
 /** Opcionais: sem eles o cálculo roda, mas as análises em valor ficam zeradas. */
-export const OPT: Array<[string, string]> = [['custo', 'custo.xlsx'], ['ops', 'ops.xlsx'], ['ocs', 'ocs.xlsx']];
+export const OPT: Array<[string, string]> = [['ops', 'ops.xlsx'], ['ocs', 'ocs.xlsx']];
 
 /** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
 export interface SapResumo { run: string; aprovadas: number; ajustadas: number; pendentes: number; recusadas: number; exportar: () => Promise<void>; aviso?: string }

@@ -13,9 +13,8 @@ self.onmessage = async (ev: MessageEvent) => {
       const f = msg.files as Record<string, ArrayBuffer>;
       const step = (s: string) => post({ type: 'progress', text: s });
       const hoje = new Date(msg.hoje + 'T00:00:00Z');
-      // O custo é o arquivo maior: lido primeiro, para liberar memória antes dos demais.
-      let custo: Map<string, number> | undefined;
-      if (f.custo) { step('Lendo custos'); custo = P.parseCusto(f.custo); delete f.custo; }
+      // Custo standard vem do cadastro de parâmetros dos itens.
+      const custo: Map<string, number> | undefined = msg.custo ? new Map(msg.custo as Array<[string, number]>) : undefined;
       step('Lendo cadastro'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = msg.ajustes as P.PilotInputs['ajustes'];
       step('Lendo calendário');
       const grupos: ReturnType<typeof P.parseGrupos> = []; const daf: Array<{ material: string; fator: number; inicio: Date; fim: Date }> = ((msg.daf ?? []) as Array<{ m: string; f: number; ini: string; fim: string }>).map((x) => ({ material: x.m, fator: x.f, inicio: new Date(x.ini + 'T00:00:00Z'), fim: new Date(x.fim + 'T00:00:00Z') })); const bloqueados = P.parseCalendario(f.calendario);
@@ -36,11 +35,24 @@ self.onmessage = async (ev: MessageEvent) => {
       const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens });
       post({ type: 'done', rows: rows.map(toAppRow) });
     } else if (msg.type === 'ajustes') {
-      // Importação do cadastro de parâmetros dos itens (layout do ajustes.xlsx).
-      const rows = P.readSheet(msg.file).filter((r: any) => r.MATERIAL != null && String(r.MATERIAL).trim());
-      const desc = new Map(rows.map((r: any) => [String(r.MATERIAL).trim(), String(r['DESCRIÇÃO'] ?? '').trim()]));
-      post({ type: 'done', rows: P.parseAjustes(msg.file).map((a) => ({ m: a.material, ...(desc.get(a.material) ? { d: desc.get(a.material) } : {}), calc: a.calcular.toUpperCase(),
-        ltFab: a.ltFab || 0, ltNest: a.ltNest || 0, ltTerc: a.ltTerc || 0, cicloDdmrp: a.cicloDdmrp || 0, ltPmp: a.ltPmp || 0, cicloDes: a.cicloDesejado || 0, diasDem: a.diasDemanda || 0, tipoDia: a.tipoDia })) });
+      // Importação do cadastro de parâmetros dos itens: ajustes.xlsx e/ou custo.xlsx (só o custo dos itens do cadastro).
+      const step = (t: string) => post({ type: 'progress', text: t });
+      let rows: any[] | undefined;
+      if (msg.ajustes) {
+        step('Lendo parâmetros (ajustes)');
+        const raw = P.readSheet(msg.ajustes).filter((r: any) => r.MATERIAL != null && String(r.MATERIAL).trim());
+        const desc = new Map(raw.map((r: any) => [String(r.MATERIAL).trim(), String(r['DESCRIÇÃO'] ?? '').trim()]));
+        rows = P.parseAjustes(msg.ajustes).map((a) => ({ m: a.material, ...(desc.get(a.material) ? { d: desc.get(a.material) } : {}), calc: a.calcular.toUpperCase(),
+          ltFab: a.ltFab || 0, ltNest: a.ltNest || 0, ltTerc: a.ltTerc || 0, cicloDdmrp: a.cicloDdmrp || 0, ltPmp: a.ltPmp || 0, cicloDes: a.cicloDesejado || 0, diasDem: a.diasDemanda || 0, tipoDia: a.tipoDia }));
+      }
+      let custo: Array<[string, number]> | undefined;
+      if (msg.custo) {
+        step('Lendo custos (custo standard)');
+        const c = P.parseCusto(msg.custo);
+        const mats: string[] = rows ? rows.map((r) => r.m) : msg.materiais ?? [];
+        custo = mats.map((m) => [m, Math.round((c.get(m) ?? 0) * 1e4) / 1e4]);
+      }
+      post({ type: 'done', rows, custo });
     } else if (msg.type === 'daf') {
       // Importação do cadastro de DAF (mesmo layout do daf.xlsx do modelo antigo).
       const iso = (d: Date) => d.toISOString().slice(0, 10);
