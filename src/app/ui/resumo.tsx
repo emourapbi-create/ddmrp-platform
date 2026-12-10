@@ -13,13 +13,15 @@ interface Node { key: string; label: string; level: number; u?: string; t?: stri
 const node = (key: string, label: string, level: number, o: Partial<Node> = {}): Node => ({ key, label, level, ind: indZero(), kids: new Map(), ...o });
 
 type Met = 'otog' | 'disp' | 'crit' | 'exc' | 'ade';
-const MET: Array<{ k: Met; nome: string; dica: string; cls: string }> = [
-  { k: 'otog', nome: 'OTOG', dica: 'Itens com fluxo líquido acima do TOG ÷ itens com buffer. Valor = excesso acima do TOG × custo.', cls: 'mb-blu' },
-  { k: 'disp', nome: 'Disparo no amarelo', dica: 'Quanto do amarelo os disparos consomem: (disparo − verde) × custo ÷ amarelo × custo, nos itens com disparo. Valor = excedente além do verde × custo.', cls: 'mb-yel' },
-  { k: 'crit', nome: 'Críticos na execução', dica: 'Itens com estoque abaixo da metade do vermelho (ou zerado) ÷ itens com buffer. Valor = falta até o estoque mínimo × custo.', cls: 'mb-red' },
-  { k: 'exc', nome: 'Excesso na execução', dica: 'Itens com estoque acima do TOG da execução (vermelho + verde) ÷ itens com buffer. Valor = estoque acima desse limite × custo.', cls: 'mb-blu' },
-  { k: 'ade', nome: 'Aderência ao plano', dica: '1 − desvio ÷ planejado, a custo (planejado = NIPs abertas + disparo). Valor = potencial de corte.', cls: 'mb-grn' },
+const MET: Array<{ k: Met; nome: string; dica: string; cls: string; g: 'plan' | 'exec' }> = [
+  { k: 'otog', nome: 'OTOG', dica: 'Itens com fluxo líquido acima do TOG ÷ itens com buffer. Valor = excesso acima do TOG × custo.', cls: 'mb-blu', g: 'plan' },
+  { k: 'disp', nome: 'Disparo no amarelo', dica: 'Quanto do amarelo os disparos consomem: (disparo − verde) × custo ÷ amarelo × custo, nos itens com disparo. Valor = excedente além do verde × custo.', cls: 'mb-yel', g: 'plan' },
+  { k: 'ade', nome: 'Aderência ao plano', dica: '1 − desvio ÷ planejado, a custo (planejado = NIPs abertas + disparo). Valor = potencial de corte.', cls: 'mb-grn', g: 'plan' },
+  { k: 'crit', nome: 'Críticos na execução', dica: 'Itens com estoque abaixo da metade do vermelho (ou zerado) ÷ itens com buffer. Valor = falta até o estoque mínimo × custo.', cls: 'mb-red', g: 'exec' },
+  { k: 'exc', nome: 'Excesso na execução', dica: 'Itens com estoque acima do TOG da execução (vermelho + verde) ÷ itens com buffer. Valor = estoque acima desse limite × custo.', cls: 'mb-blu', g: 'exec' },
 ];
+
+const GN = { plan: 'Planejamento', exec: 'Execução' };
 
 /** Resumo: total › unidade › ponto de desacoplamento › planejador, com os cinco índices que levam às abas. */
 export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo: { u: string; t: string; pl: string } }) {
@@ -48,7 +50,7 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
   };
   const sub = (o: Ind, k: Met) =>
     k === 'otog' ? `${nf0.format(o.otogN)} itens · ${brlC.format(o.otogV)}`
-      : k === 'disp' ? `${nf0.format(o.dispAtr)} de ${nf0.format(o.disp)} · ${brlC.format(o.dispAtrV)} no amarelo`
+      : k === 'disp' ? `${nf0.format(o.dispAtr)} de ${nf0.format(o.disp)} · ${brlC.format(o.dispAtrV)}`
         : k === 'crit' ? `${nf0.format(o.crit)} itens · falta ${brlC.format(o.critV)}`
           : k === 'exc' ? `${nf0.format(o.exc)} itens · ${brlC.format(o.excV)}`
             : semOrdens ? 'sem ordens na carga' : `corte ${brlC.format(o.corteV)} · ${nf0.format(o.corteN)} itens`;
@@ -56,7 +58,7 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
   const cell = (n: Node, m: (typeof MET)[number]) => {
     const p = indPct(n.ind)[m.k];
     return (
-      <td class="n">
+      <td class={`n g-${m.g} ${m.k === 'crit' ? 'gsep' : ''}`}>
         <button type="button" class="mcell" title={`${m.dica} Clique para abrir os itens.`} onClick={() => go(n, m.k)} disabled={p == null}>
           <b>{pc(p)}</b><small>{sub(n.ind, m.k)}</small>
           <i class={`mb ${m.cls}`}><i style={{ width: `${Math.min(100, (p ?? 0) * 100)}%` }} /></i>
@@ -83,11 +85,18 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
 
   return (
     <>
-      <div class="kpis k5 rsk">
-        {MET.map((m) => (
-          <button type="button" class={`kpi rk-${m.k}`} title={m.dica} onClick={() => go(total, m.k)} disabled={T[m.k] == null}>
-            <b>{pc(T[m.k])}</b><span>{m.nome}</span><small>{sub(total.ind, m.k)}</small>
-          </button>
+      <div class="rsg">
+        {(['plan', 'exec'] as const).map((g) => (
+          <section class={`rsgrp g-${g}`} aria-label={GN[g]}>
+            <h3>{GN[g]}</h3>
+            <div class={`kpis rsk k${MET.filter((m) => m.g === g).length}`}>
+              {MET.filter((m) => m.g === g).map((m) => (
+                <button type="button" class={`kpi rk-${m.k}`} title={m.dica} onClick={() => go(total, m.k)} disabled={T[m.k] == null}>
+                  <b>{pc(T[m.k])}</b><span>{m.nome}</span><small>{sub(total.ind, m.k)}</small>
+                </button>
+              ))}
+            </div>
+          </section>
         ))}
       </div>
       <div class="toolbar">
@@ -99,7 +108,10 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
       </div>
       <div class="scroll"><table class="plan fixo rs">
         <colgroup><col style={{ width: '22%' }} /><col style={{ width: '6%' }} />{MET.map(() => <col style={{ width: '14.4%' }} />)}</colgroup>
-        <thead><tr><th>Nível</th><th class="n">Itens</th>{MET.map((m) => <th class="n" title={m.dica}>{m.nome}</th>)}</tr></thead>
+        <thead>
+          <tr class="grp"><th colSpan={2} /><th colSpan={3} class="g-plan">Planejamento</th><th colSpan={2} class="g-exec">Execução</th></tr>
+          <tr><th>Nível</th><th class="n">Itens</th>{MET.map((m) => <th class={`n g-${m.g} ${m.k === 'crit' ? 'gsep' : ''}`} title={m.dica}>{m.nome}</th>)}</tr>
+        </thead>
         <tbody>
           {linhas.map((n) => (
             <tr class={`lv lv${n.level}`}>

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { cargaAprovadas, emptyConfig, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 import { DbStore, MemoryStore, type Store } from './store';
 import type { Ctx } from './ui/ctx';
-import { Carga } from './ui/carga';
+import { Carga, ExportaSap } from './ui/carga';
 import { Cadastros } from './ui/cadastros';
 import { Analises } from './ui/analises';
 import { Aderencia } from './ui/aderencia';
@@ -15,8 +15,16 @@ import { setPreset } from './ui/parts';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'historico' | 'cadastros';
-const TABS: Array<[Tab, string]> = [['planejamento', 'Planejamento'], ['execucao', 'Execução'], ['aderencia', 'Aderência'], ['analises', 'Análises'], ['historico', 'Histórico'], ['cadastros', 'Cadastros'], ['carga', 'Carga do dia']];
+type Tab = 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
+/** Processos (botões principais) e suas telas, na ordem do fluxo. A primeira tela listada em `inicio` abre ao clicar no processo. */
+const PROC: Array<{ id: string; nome: string; inicio: Tab; telas: Array<[Tab, string]> }> = [
+  { id: 'plan', nome: 'Planejamento', inicio: 'planejamento', telas: [['carga', 'Carga de dados'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
+  { id: 'exec', nome: 'Execução', inicio: 'execucao', telas: [['execucao', 'Execução']] },
+  { id: 'ana', nome: 'Análise', inicio: 'analises', telas: [['analises', 'Análise']] },
+  { id: 'gov', nome: 'Governança', inicio: 'cadastros', telas: [['cadastros', 'Cadastros'], ['historico', 'Histórico']] },
+];
+const TABS: Array<[Tab, string]> = PROC.flatMap((p) => p.telas);
+const SO_PCP = new Set<Tab>(['carga', 'exportacao']);
 const tabFromHash = (): Tab => (TABS.find(([t]) => location.hash === '#' + t)?.[0] ?? 'planejamento');
 
 /* Worker do motor, criado a partir do código embutido na página. */
@@ -201,7 +209,8 @@ function App() {
   };
   const openRow = useMemo(() => rows.find((r) => r.m === openM), [rows, openM]);
   const cur = runs.find((r) => r.id === runId);
-  const tabs = TABS.filter(([t]) => t !== 'carga' || canPublish);
+  const procAtual = PROC.find((p) => p.telas.some(([t]) => t === tab)) ?? PROC[0];
+  const telas = procAtual.telas.filter(([t]) => !SO_PCP.has(t) || canPublish);
 
   return (
     <>
@@ -210,8 +219,8 @@ function App() {
           <h1>DDMRP</h1>
           <span class="note">{connecting ? 'Conectando…' : store?.shared ? 'Equipe' : 'Só nesta aba'}</span>
         </div>
-        <nav class="tabs" aria-label="Seções">
-          {tabs.map(([t, l]) => <a href={'#' + t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(t); }}>{l}</a>)}
+        <nav class="procs" aria-label="Processos">
+          {PROC.map((p) => <button type="button" class={p === procAtual ? 'on' : ''} aria-current={p === procAtual ? 'true' : undefined} onClick={() => go(p.inicio)}>{p.nome}</button>)}
         </nav>
         <div class="runsel">
           <label class="l" for="run">Rodada</label>
@@ -221,9 +230,15 @@ function App() {
           </select>
         </div>
       </header>
+      {telas.length > 1 && (
+        <nav class="telas" aria-label={`Telas de ${procAtual.nome}`}>
+          {telas.map(([t, l]) => <a href={'#' + t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(t); }}>{l}</a>)}
+        </nav>
+      )}
       <main class="band">
         {connecting && !store ? <p class="empty">Conectando ao banco da aplicação…</p>
-          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} temPerfis={config.base.length > 0} sap={sap} />
+          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} temPerfis={config.base.length > 0} />
+          : tab === 'exportacao' ? (sap ? <ExportaSap sap={sap} /> : <p class="empty">Nenhuma rodada publicada ainda. Faça a carga de dados primeiro.</p>)
           : tab === 'cadastros' ? <Cadastros ctx={ctx} />
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
           : !runId ? (
