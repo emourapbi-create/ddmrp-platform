@@ -12,6 +12,10 @@ const cmp = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractio
 const nc = (x: number) => (Math.abs(x) >= 100_000 ? cmp.format(x) : nf0.format(x));
 const SL: Record<StAderencia, string> = { abrir: 'Abrir ordem', ok: 'Aderente', corte: 'Potencial de corte', sem: 'Sem ordens' };
 
+type SK = 'm' | 'u' | 'pl' | 't' | 'st' | 'planejado' | 'ordens' | 'dif' | 'valor';
+const val = (x: { r: AppRow; a: ReturnType<typeof aderencia> }, k: SK): number | string =>
+  k === 'm' || k === 'u' || k === 'pl' || k === 't' ? x.r[k] : k === 'st' ? x.a.st : k === 'dif' ? Math.abs(x.a.dif) : x.a[k];
+
 /** Disparo considerado: o decidido pelo planejador (ajustado ou recusado) ou a sugestão. */
 function disparo(r: AppRow, ctx: Ctx) {
   const d = ctx.decisions.get(r.m);
@@ -24,6 +28,8 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
   const [st, setSt] = useState<StAderencia | ''>('');
   const [page, setPage] = useState(0);
   const [msg, setMsg] = useState('');
+  const [sortK, setSortK] = useState<SK>('valor');
+  const [sortD, setSortD] = useState(-1);
   const semOrdens = !ctx.rows.some((r) => r.op != null);
 
   const all = useMemo(() => ctx.rows.filter((r) => !r.err && f.match(r)).map((r) => ({ r, a: aderencia(r, disparo(r, ctx)) })),
@@ -34,7 +40,15 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
     return o;
   }, [all]);
   const view = useMemo(() => all.filter(({ a }) => (st ? a.st === st : a.st !== 'ok'))
-    .sort((x, y) => y.a.valor - x.a.valor || Math.abs(y.a.dif) - Math.abs(x.a.dif)), [all, st]);
+    .sort((x, y) => {
+      const vx = val(x, sortK), vy = val(y, sortK);
+      return (typeof vx === 'number' ? vx - (vy as number) : String(vx).localeCompare(String(vy))) * sortD || y.a.valor - x.a.valor;
+    }), [all, st, sortK, sortD]);
+  const th = (k: SK, label: any, n = false) => (
+    <th class={n ? 'n' : ''} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : n ? -1 : 1); setSortK(k); setPage(0); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
+    </th>
+  );
   const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
   const pick = (s: StAderencia | '') => { setSt(st === s ? '' : s); setPage(0); };
 
@@ -79,16 +93,16 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
         <Select id="ds" label="Situação" value={st} onChange={(v) => { setSt(v as StAderencia | ''); setPage(0); }}
           options={[['abrir', 'Abrir ordem'], ['corte', 'Potencial de corte'], ['ok', 'Aderente']]} all="Abrir ordem e corte" />
       </div>
-      <div class="toolbar"><span class="note">Ordenado pelo valor da diferença (quantidade × custo), do maior para o menor.</span><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
+      <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença (quantidade × custo), do maior para o menor.</span><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
       <div class="scroll"><table class="plan fixo">
         <colgroup>
           <col style={{ width: '20%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
           <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '13%' }} />
         </colgroup>
         <thead><tr>
-          <th>Item</th><th>Unidade</th><th>Planej.</th><th>Desacopl.</th><th>Situação</th>
-          <th class="n">Planejado<br /><span class="note">NIP + disparo</span></th><th class="n">Ordens abertas<br /><span class="note">OP + OC</span></th>
-          <th class="n">Diferença</th><th class="n">Valor</th>
+          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('st', 'Situação')}
+          {th('planejado', <>Planejado<br /><span class="note">NIP + disparo</span></>, true)}{th('ordens', <>Ordens abertas<br /><span class="note">OP + OC</span></>, true)}
+          {th('dif', 'Diferença', true)}{th('valor', 'Valor R$', true)}
         </tr></thead>
         <tbody>
           {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, a }) => (
