@@ -42,8 +42,8 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
 
   const go = (n: Node, k: Met) => {
     const u = n.u ?? escopo.u, t = n.t ?? escopo.t, pl = n.pl ?? escopo.pl;
-    if (k === 'otog') ctx.nav('planejamento', { 'p.u': u, 'p.t': t, 'p.pl': pl, 'p.z': 'EXCESSO', 'p.sit': '', 'p.sort': 'otog', 'p.dir': '-1' });
-    else if (k === 'disp') ctx.nav('planejamento', { 'p.u': u, 'p.t': t, 'p.pl': pl, 'p.z': '', 'p.sit': 'atrasados', 'p.sort': 'atraso', 'p.dir': '-1' });
+    if (k === 'otog') ctx.nav('planejamento', { 'p.u': u, 'p.t': t, 'p.pl': pl, 'p.z': 'EXCESSO', 'p.sit': 'otog', 'p.sort': 'otog', 'p.dir': '-1' });
+    else if (k === 'disp') ctx.nav('disparos', { 'x.u': u, 'x.t': t, 'x.pl': pl, 'x.sit': 'atrasados', 'x.sort': 'atraso', 'x.dir': '-1' });
     else if (k === 'crit') ctx.nav('execucao', { 'e.u': u, 'e.t': t, 'e.pl': pl, 'e.v': 'falta' });
     else if (k === 'exc') ctx.nav('execucao', { 'e.u': u, 'e.t': t, 'e.pl': pl, 'e.v': 'banda', 'e.st': 'excesso' });
     else ctx.nav('aderencia', { 'd.u': u, 'd.t': t, 'd.pl': pl, 'd.st': 'corte' });

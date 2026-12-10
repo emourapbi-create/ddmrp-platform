@@ -16,7 +16,7 @@ export interface Ctx {
   undecide: (m: string) => Promise<void>;
   open: (m: string) => void;
   /** Vai para outra aba já com filtros (chaves com o prefixo da aba: p., e., d.). */
-  nav: (tab: 'planejamento' | 'execucao' | 'aderencia', preset: Record<string, string>) => void;
+  nav: (tab: 'disparos' | 'planejamento' | 'execucao' | 'aderencia', preset: Record<string, string>) => void;
   download: (kind: 'txt' | 'xlsx') => Promise<void>;
   notice: string;
   config: Config;
