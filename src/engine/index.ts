@@ -3,3 +3,4 @@ export * from './ddmrp';
 export * from './demand';
 export * from './params';
 export * from './position';
+export * from './items';

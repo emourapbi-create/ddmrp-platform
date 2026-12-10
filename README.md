@@ -34,6 +34,12 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 - Demanda de pico (picos qualificados) não entra no fluxo líquido.
 - Itens com planejamento PMP não são calculados.
 
+## Execução de ponta a ponta
+- `src/pipeline/loaders.ts` lê os XLSX (SAP e manuais) e valida as colunas; roda no Node e no navegador.
+- `src/pipeline/run.ts` (`runPilot`) monta o mestre do item (cadastro + ajustes, só CALCULAR ITEM = DDMRP), a demanda, a posição e o buffer.
+- Tipo de material: ZFE → produto pronto; ZHA + F → terceirizado; ZHA demais → manufaturado; ZHI → consumível; ZRO → matéria-prima.
+- `npx tsx scripts/run.ts <pasta-do-dia> <AAAA-MM-DD> [saida.xlsx]` roda tudo e compara com parametros.xlsx.
+
 ## Uso
 ```
 npm install

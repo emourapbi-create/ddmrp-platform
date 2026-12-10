@@ -1,0 +1,98 @@
+/**
+ * Leitura dos XLSX (SAP e manuais) a partir de bytes. Funciona no Node e no navegador (artefato).
+ * Cada função recebe o conteúdo do arquivo e devolve linhas tipadas para o motor.
+ */
+import * as XLSX from 'xlsx';
+import type { AjusteRow, BomRow, CadastroRow, DafRow, GroupProfile, NipRow, OrderLine, StockRow } from '../engine';
+
+type Row = Record<string, any>;
+export function readSheet(data: ArrayBuffer | Uint8Array, sheet?: string): Row[] {
+  const wb = XLSX.read(data, { cellDates: true, dense: true });
+  const ws = wb.Sheets[sheet ?? wb.SheetNames[0]];
+  if (!ws) throw new Error(`Aba "${sheet}" não encontrada`);
+  return XLSX.utils.sheet_to_json<Row>(ws, { defval: null });
+}
+const num = (v: any) => (v == null || v === '' ? 0 : Number(v));
+const str = (v: any) => (v == null ? '' : String(v).trim());
+const date = (v: any) => (v instanceof Date ? new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate())) : null);
+
+/** Confere se as colunas esperadas existem, para falhar com mensagem clara se o layout do SAP mudar. */
+function requireCols(rows: Row[], file: string, cols: string[]) {
+  if (!rows.length) throw new Error(`${file}: arquivo vazio`);
+  const missing = cols.filter((c) => !(c in rows[0]));
+  if (missing.length) throw new Error(`${file}: colunas não encontradas: ${missing.join(', ')}`);
+}
+
+export function parseCadastro(d: ArrayBuffer | Uint8Array): CadastroRow[] {
+  const rows = readSheet(d);
+  requireCols(rows, 'cadastro', ['Material', 'TMat', 'TipSupr.', 'TEM', 'PEP', 'TamMínLote', 'ValArredond.', 'Denominação']);
+  return rows.map((r) => ({
+    material: str(r.Material), descricao: str(r['Texto breve de material']), unidade: str(r['Denominação']),
+    familia: str(r['Família']), tmat: str(r.TMat), tipSupr: str(r['TipSupr.']), umb: str(r.UMB),
+    tem: num(r.TEM), pep: num(r.PEP), moq: num(r['TamMínLote']), loteMultiplo: num(r['ValArredond.']),
+  }));
+}
+
+export function parseAjustes(d: ArrayBuffer | Uint8Array): AjusteRow[] {
+  const rows = readSheet(d);
+  requireCols(rows, 'ajustes', ['MATERIAL', 'LT FAB', 'LT NEST', 'LT TERC', 'Ciclo DDMRP', 'CICLO DESEJ.', 'DIAS DEMANDA', 'TIPO DE DIAS', 'CALCULAR ITEM', 'LT PMP']);
+  return rows.filter((r) => r.MATERIAL != null).map((r) => ({
+    material: str(r.MATERIAL), calcular: str(r['CALCULAR ITEM']),
+    ltFab: num(r['LT FAB']), ltNest: num(r['LT NEST']), ltTerc: num(r['LT TERC']),
+    cicloDdmrp: num(r['Ciclo DDMRP']), cicloDesejado: num(r['CICLO DESEJ.']), ltPmp: num(r['LT PMP']),
+    diasDemanda: num(r['DIAS DEMANDA']), tipoDia: str(r['TIPO DE DIAS']).toUpperCase() === 'CORRIDO' ? 'CORRIDO' : 'UTIL',
+  }));
+}
+
+export function parseGrupos(d: ArrayBuffer | Uint8Array): GroupProfile[] {
+  return readSheet(d).filter((r) => r.UNIDADE).map((r) => ({
+    unidade: str(r.UNIDADE), tipoMaterial: str(r.TIPO_MATERIAL),
+    varLimInf: num(r['VAR LIM INF']), varLimSup: num(r['VAR LIM SUP']), varL: num(r['VAR L']), varM: num(r['VAR M']), varH: num(r['VAR H']),
+    dltLimInf: num(r['DLT LIM INF']), dltLimSup: num(r['DLT LIM SUP']), dltS: num(r['DLT S']), dltM: num(r['DLT M']), dltL: num(r['DLT L']),
+  }));
+}
+
+export function parseDaf(d: ArrayBuffer | Uint8Array): DafRow[] {
+  return readSheet(d).flatMap((r) => {
+    const inicio = date(r['DT.INÍCIO']), fim = date(r['DT.FIM']);
+    return inicio && fim ? [{ material: str(r['CÓDIGO']), inicio, fim, fator: num(r['%']) }] : [];
+  });
+}
+
+export function parseCalendario(d: ArrayBuffer | Uint8Array): Set<string> {
+  return new Set(readSheet(d).flatMap((r) => Object.values(r)).map(date).filter((x): x is Date => !!x)
+    .map((x) => x.toISOString().slice(0, 10)));
+}
+
+export function parseEstrutura(d: ArrayBuffer | Uint8Array): BomRow[] {
+  const rows = readSheet(d);
+  requireCols(rows, 'estrutura', ['Material', 'Nível', 'Componente', 'Quantidade Unitária']);
+  return rows.map((r) => ({ pai: str(r.Material), nivel: num(r['Nível']), componente: str(r.Componente), qtd: num(r['Quantidade Unitária']) }));
+}
+
+export function parseCarteira(d: ArrayBuffer | Uint8Array): OrderLine[] {
+  const rows = readSheet(d, 'Data');
+  requireCols(rows, 'demanda', ['Material', 'Data de remessa', 'Quantidade pendente']);
+  return rows.flatMap((r) => {
+    const data = date(r['Data de remessa']);
+    return data ? [{ material: str(r.Material), data, qtd: num(r['Quantidade pendente']) }] : [];
+  });
+}
+
+export function parseEstoque(d: ArrayBuffer | Uint8Array): StockRow[] {
+  const rows = readSheet(d);
+  requireCols(rows, 'estoque', ['Material', 'Depósito', 'Utilização livre', 'Controle qualidade']);
+  return rows.map((r) => ({ material: str(r.Material), deposito: str(r['Depósito']) || null, livre: num(r['Utilização livre']), qualidade: num(r['Controle qualidade']) }));
+}
+
+export function parseKanban(d: ArrayBuffer | Uint8Array): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of readSheet(d)) if (r.Material != null) m.set(str(r.Material), (m.get(str(r.Material)) ?? 0) + num(r['Qtd.Kanban']));
+  return m;
+}
+
+export function parseNips(d: ArrayBuffer | Uint8Array): NipRow[] {
+  const rows = readSheet(d);
+  requireCols(rows, 'nips', ['Material', 'Qtd.plan.']);
+  return rows.map((r) => ({ material: str(r.Material), qtd: num(r['Qtd.plan.']) }));
+}
