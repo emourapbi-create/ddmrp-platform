@@ -30,6 +30,8 @@ console.log(`Itens calculados: ${res.length} em ${((Date.now() - t0) / 1000).toF
 const old = new Map(P.readSheet(f('4.Relatorios Python/parametros.xlsx')).map((r) => [String(r.Material), r]));
 const fields: [keyof P.PilotRow, string][] = [['dlt', 'DLT'], ['aduAjustado', 'ADU x DAF'], ['hml', 'HML'], ['lms', 'LMS'],
   ['tor', 'TOR'], ['toy', 'TOY'], ['tog', 'TOG'], ['fluxoLiquido', 'FLUXO_LIQUIDO'], ['nipSugerida', 'NIP_SUGERIDA']];
+const dataOk = (rows: P.PilotRow[]) => rows.filter((r) => { const o = old.get(r.material); return o?.DATA_ENTREGA instanceof Date && r.nipSugerida > 0; })
+  .map((r) => { const o = old.get(r.material)!.DATA_ENTREGA as Date; const k = new Date(Date.UTC(o.getFullYear(), o.getMonth(), o.getDate())).toISOString().slice(0, 10); return k === r.dataEntrega; });
 const eq = (a: any, b: any) => (typeof a === 'string' ? a === b : Math.abs(a - Number(b ?? 0)) <= 1e-4 * Math.max(1, Math.abs(a)));
 function compare(rows: P.PilotRow[], label: string) {
   const ok = new Map<string, number>(); let n = 0;
@@ -42,7 +44,10 @@ function compare(rows: P.PilotRow[], label: string) {
 }
 compare(res, 'Com ADU novo (N dias / N)');
 const aduOld = new Map([...old].map(([m, r]) => [m, { adu: Number(r.ADU ?? 0), desvio: Number(r.DESV_ADU ?? 0) }]));
-compare(P.runPilot({ ...inp, aduOverride: aduOld }), 'Com ADU antigo injetado (confere o resto da cadeia)');
+const resOld = P.runPilot({ ...inp, aduOverride: aduOld });
+compare(resOld, 'Com ADU antigo injetado (confere o resto da cadeia)');
+const d = dataOk(resOld); console.log(`  dataEntrega    ${((100 * d.filter(Boolean).length) / d.length).toFixed(1)}% de ${d.length} ordens`);
+writeFileSync('/tmp/carga_antigo.txt', P.cargaTxt(resOld));
 
 if (saida) {
   const rows = res.map((r) => ({

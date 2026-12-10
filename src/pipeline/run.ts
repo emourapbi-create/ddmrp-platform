@@ -19,6 +19,8 @@ export interface PilotInputs {
 export interface PilotRow extends BufferResult {
   item: ItemMaster;
   estoque: number; nips: number; daf: number; diasDemanda: number; tipoDia: string;
+  /** Data de entrega da NIP: DLT-ésimo dia do horizonte do item (pula bloqueados; úteis se UTIL). */
+  dataEntrega: string;
   erro?: string;
 }
 
@@ -39,8 +41,12 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const a = inp.aduOverride?.get(it.material)
       ?? (p.diasDemanda > 0 ? (({ adu, desvio }) => ({ adu, desvio }))(aduFromDemand(dem.get(it.material), horizontes.get(hk)!)) : { adu: 0, desvio: 0 });
     const e = est.get(it.material) ?? 0, n = nips.get(it.material) ?? 0;
+    const dltDias = it.ltFab + it.ltNest + it.ltTerc + it.cicloDdmrp + it.tem + it.pep + it.ltPmp;
+    const ek = `${dltDias}|${p.tipoDia}|e`;
+    if (!horizontes.has(ek)) horizontes.set(ek, horizonDays(inp.hoje, Math.max(1, Math.floor(dltDias)), inp.bloqueados, p.tipoDia));
+    const dataEntrega = horizontes.get(ek)!.at(-1)!;
     const g = grupos.get(`${it.unidade}|${it.tipoMaterial}`) ?? grupos.get(`Outros|${it.tipoMaterial}`);
-    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia };
+    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
@@ -52,4 +58,12 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     out.push({ ...b, ...base });
   }
   return out;
+}
+
+/** Arquivo de carga para o SAP no layout atual (MATERIAL, TIPO, DATA, QUANTITY, UOM), separado por tabulação. */
+export function cargaTxt(rows: PilotRow[]): string {
+  const fmt = (k: string) => `${k.slice(8, 10)}.${k.slice(5, 7)}.${k.slice(0, 4)}`;
+  const lines = ['MATERIAL\tTIPO\tDATA\tQUANTITY\tUOM'];
+  for (const r of rows) if (!r.erro && r.nipSugerida > 0) lines.push([r.material, '1', fmt(r.dataEntrega), r.nipSugerida, r.item.umb].join('\t'));
+  return lines.join('\r\n') + '\r\n';
 }

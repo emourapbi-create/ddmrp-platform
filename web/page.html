@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piloto DDMRP</title>
+<meta name="claude:search" content="Ferramenta de planejamento DDMRP que roda no navegador: a pessoa escolhe a pasta do dia com os relatórios do SAP e os arquivos manuais, e a página calcula buffers, fluxo líquido e ordens sugeridas. Mostra uma tabela de planejamento por prioridade com barras de buffer vermelho, amarelo e verde, filtros e exportação do arquivo de carga TXT e do resultado em Excel. Também conhecida como painel de buffers ou planejamento por demanda.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: ferramenta de trabalho do planejador, sóbria e precisa
+   IDEA: a folha de planejamento impressa do PCP, régua de buffer por linha
+   PICTURE: a tabela de planejamento com a barra vermelho/amarelo/verde de cada item
+   COLOUR and TYPE: pedra, preto, tijolo; Schibsted Grotesk
+   LAYOUT: cabeçalho com data e pasta, faixa de totais, tabela regrada */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#efebe6);--mute:light-dark(#6b655e,#a39c93);--rule:light-dark(#d6d1ca,#38332e);--brick:#c8371e;--red:light-dark(#d23b2a,#e25544);--yel:light-dark(#e9b10f,#d9a514);--grn:light-dark(#2f8a4c,#3fa35e);--blu:light-dark(#2d5fa8,#6f9be0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1400px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 6px;font-weight:700;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 20px;max-width:70ch}
+.setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:18px}
+label.l{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+input,select,button{font:inherit;font-size:16px;color:var(--ink)}
+input[type=date],input[type=search],select{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:9px 10px;min-height:44px;width:100%}
+button{min-height:44px;padding:0 18px;border-radius:4px;border:1px solid var(--ink);background:var(--panel);cursor:pointer;font-weight:500}
+button.primary{background:var(--brick);border-color:var(--brick);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--blu);outline-offset:2px}
+.drop{border:2px dashed var(--rule);border-radius:6px;padding:18px;text-align:center;margin:12px 0}
+.drop.on{border-color:var(--brick)}
+.files{list-style:none;margin:0;padding:0;columns:2;column-gap:20px;font-size:14px}
+.files li{padding:3px 0;break-inside:avoid;display:flex;gap:8px}
+.files .k{width:16px;flex:none;font-weight:700}
+.ok .k{color:var(--grn)}.miss .k{color:var(--red)}.miss{color:var(--mute)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.status{margin-top:12px;font-size:14px;color:var(--mute);min-height:21px}
+.status.err{color:var(--red)}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin:20px 0 14px}
+.kpi{background:var(--panel);padding:12px 14px;border:0;border-radius:0;text-align:left;min-height:0;font-weight:400}
+.kpi b{display:block;font-size:clamp(22px,2.6vw,32px);line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--mute)}
+.kpi.sel{box-shadow:inset 0 -4px 0 var(--brick)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline}
+.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) auto;gap:10px;align-items:end;margin-bottom:12px}
+.chk{display:flex;gap:8px;align-items:center;min-height:44px;white-space:nowrap}
+.chk input{width:20px;height:20px}
+.scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:left;white-space:nowrap}
+th{font-weight:500;color:var(--mute);font-size:13px;position:sticky;top:0;background:var(--panel);cursor:pointer;user-select:none}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+td.desc{white-space:normal;min-width:180px;max-width:280px}
+.zone{font-size:12px;font-weight:700;padding:2px 7px;border-radius:3px;color:#fff}
+.z-VERMELHO{background:var(--red)}.z-AMARELO{background:var(--yel);color:#1a1300}.z-VERDE{background:var(--grn)}.z-EXCESSO{background:var(--blu)}
+.bar{position:relative;width:150px;height:14px;display:flex;border-radius:2px;overflow:visible}
+.bar i{display:block;height:100%}
+.bar .r{background:var(--red)}.bar .y{background:var(--yel)}.bar .g{background:var(--grn)}
+.bar b{position:absolute;top:-3px;width:3px;height:20px;background:var(--ink);border-radius:1px}
+.pager{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.note{font-size:13px;color:var(--mute)}
+.hide{display:none!important}
+@media(max-width:900px){.setup{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:600px){.files{columns:1}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.filters{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){.kpi{transition:box-shadow .2s}}
+</style>
+</head>
+<body>
+<main class="band">
+  <h1>Piloto DDMRP</h1>
+  <p class="sub">Escolha a pasta do dia. Os arquivos são lidos só no seu navegador: nada é enviado para fora do computador.</p>
+
+  <section class="setup">
+    <div class="card">
+      <label class="l" for="hoje">Data de referência</label>
+      <input type="date" id="hoje">
+      <div class="drop" id="drop">
+        <p style="margin:0 0 10px">Arraste a pasta do dia aqui, ou</p>
+        <div class="row" style="justify-content:center">
+          <button type="button" id="pickDir">Escolher pasta</button>
+          <button type="button" id="pickFiles">Escolher arquivos</button>
+        </div>
+        <input type="file" id="dirIn" webkitdirectory multiple class="hide">
+        <input type="file" id="filesIn" multiple accept=".xlsx,.XLSX,.xlsm" class="hide">
+      </div>
+      <div class="row"><button type="button" class="primary" id="run" disabled>Calcular</button></div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <label class="l">Arquivos necessários</label>
+      <ul class="files" id="files"></ul>
+      <p class="note" style="margin:12px 0 0">Regras do piloto: ADU pela carteira mais explosão da estrutura, nos dias e no tipo de dia de cada item. Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
+    </div>
+  </section>
+
+  <section id="out" class="hide">
+    <div class="kpis" id="kpis"></div>
+    <div class="filters">
+      <div><label class="l" for="q">Buscar material ou descrição</label><input type="search" id="q"></div>
+      <div><label class="l" for="fu">Unidade</label><select id="fu"></select></div>
+      <div><label class="l" for="ft">Tipo</label><select id="ft"></select></div>
+      <div><label class="l" for="fz">Zona</label><select id="fz"></select></div>
+      <label class="chk"><input type="checkbox" id="fo"> Só com ordem</label>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr id="th"></tr></thead>
+      <tbody id="tb"></tbody>
+    </table></div>
+    <div class="pager">
+      <div class="row"><button type="button" id="prev">Anterior</button><span id="pg" class="note"></span><button type="button" id="next">Próxima</button></div>
+      <div class="actions"><button type="button" id="dlTxt">Baixar carga TXT</button><button type="button" id="dlXlsx">Baixar resultado XLSX</button></div>
+    </div>
+    <p class="note" id="dlNote"></p>
+  </section>
+</main>
+
+<script type="text/plain" id="wsrc">/*__WORKER__*/</script>
+<script>
+{
+const NEED=[
+  ['cadastro','cadastro.xlsx',n=>n==='cadastro.xlsx'],
+  ['demanda','demanda.xlsx',n=>n==='demanda.xlsx'],
+  ['estrutura','estrutura.xlsx',n=>n==='estrutura.xlsx'],
+  ['estoque','estoque.xlsx',n=>n==='estoque.xlsx'],
+  ['kanban','kanban lift.xlsx',n=>n==='kanban lift.xlsx'],
+  ['nips','nips.xlsx',n=>n==='nips.xlsx'],
+  ['ajustes','ajustes.xlsx',n=>n==='ajustes.xlsx'],
+  ['grupos','parametros_de_grupo.xlsx',n=>n==='parametros_de_grupo.xlsx'],
+  ['daf','daf.xlsx',n=>n==='daf.xlsx'],
+  ['calendario','calendario.xlsx',n=>n==='calendario.xlsx'],
+];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1});
+const nf0=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:0});
+const ZONES=['VERMELHO','AMARELO','VERDE','EXCESSO'];
+const ZL={VERMELHO:'Vermelho',AMARELO:'Amarelo',VERDE:'Verde',EXCESSO:'Excesso'};
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+$('hoje').value=today();
+let picked={},rows=[],view=[],page=0,sortK='pr',sortD=1,zoneSel='';const PS=200;
+let worker=null,pending=null;
+
+function renderFiles(){
+  $('files').innerHTML=NEED.map(([k,label])=>`<li class="${picked[k]?'ok':'miss'}"><span class="k">${picked[k]?'✓':'·'}</span>${esc(label)}</li>`).join('');
+  const n=NEED.filter(([k])=>picked[k]).length;
+  $('run').disabled=n<NEED.length;
+  if(n&&n<NEED.length) setStatus(`${n} de ${NEED.length} arquivos encontrados.`);
+  else if(n===NEED.length) setStatus('Todos os arquivos encontrados. Clique em Calcular.');
+}
+function take(list){
+  for(const f of list){const n=f.name.toLowerCase();if(n.startsWith('~$'))continue;
+    for(const [k,,m] of NEED) if(m(n)) picked[k]=f;}
+  renderFiles();
+}
+function setStatus(t,err){$('status').textContent=t;$('status').classList.toggle('err',!!err)}
+$('pickDir').onclick=()=>$('dirIn').click();
+$('pickFiles').onclick=()=>$('filesIn').click();
+$('dirIn').onchange=e=>take(e.target.files);
+$('filesIn').onchange=e=>take(e.target.files);
+const drop=$('drop');
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};
+drop.ondragleave=()=>drop.classList.remove('on');
+drop.ondrop=async e=>{e.preventDefault();drop.classList.remove('on');
+  const out=[];const walk=async en=>{if(!en)return;if(en.isFile){out.push(await new Promise((r,j)=>en.file(r,j)))}
+    else if(en.isDirectory){const rd=en.createReader();let b;do{b=await new Promise((r,j)=>rd.readEntries(r,j));for(const c of b)await walk(c)}while(b.length)}};
+  const items=[...(e.dataTransfer.items||[])].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry());
+  if(items.some(Boolean)){for(const it of items)await walk(it)}else out.push(...e.dataTransfer.files);
+  take(out)};
+
+function getWorker(){
+  if(worker)return worker;
+  const url=URL.createObjectURL(new Blob([$('wsrc').textContent],{type:'text/javascript'}));
+  worker=new Worker(url);
+  worker.onmessage=e=>{const m=e.data;
+    if(m.type==='progress')setStatus(m.text+'…');
+    else if(m.type==='error'){setStatus('Erro: '+m.text,true);$('run').disabled=false}
+    else if(m.type==='done'){rows=m.rows;$('run').disabled=false;setStatus(`${nf0.format(rows.length)} itens calculados em ${((performance.now()-t0)/1000).toFixed(0)} s.`);showResults()}
+    else if(m.type==='file'&&pending){pending(m);pending=null}};
+  worker.onerror=e=>{setStatus('Erro no cálculo: '+(e.message||'desconhecido'),true);$('run').disabled=false};
+  return worker;
+}
+let t0=0;
+$('run').onclick=async()=>{
+  $('run').disabled=true;t0=performance.now();setStatus('Carregando arquivos…');
+  try{
+    const files={};
+    for(const [k] of NEED) files[k]=await picked[k].arrayBuffer();
+    getWorker().postMessage({type:'run',hoje:$('hoje').value||today(),files},Object.values(files));
+  }catch(err){setStatus('Não foi possível ler um arquivo: '+err.message,true);$('run').disabled=false}
+};
+
+function opts(sel,vals,all){sel.innerHTML=`<option value="">${all}</option>`+vals.map(v=>`<option>${esc(v)}</option>`).join('')}
+function showResults(){
+  $('out').classList.remove('hide');
+  opts($('fu'),[...new Set(rows.map(r=>r.u))].sort(),'Todas');
+  opts($('ft'),[...new Set(rows.map(r=>r.t))].sort(),'Todos');
+  $('fz').innerHTML='<option value="">Todas</option>'+ZONES.map(z=>`<option value="${z}">${ZL[z]}</option>`).join('');
+  $('fz').value=zoneSel;page=0;apply();
+}
+function kpis(list){
+  const c=z=>list.filter(r=>r.z===z).length;const ord=list.filter(r=>r.nip>0).length;
+  const k=[['',nf0.format(list.length),'Itens'],...ZONES.map(z=>[z,nf0.format(c(z)),`<span class="dot z-${z}"></span>${ZL[z]}`]),['ORD',nf0.format(ord),'Ordens sugeridas']];
+  $('kpis').innerHTML=k.map(([z,v,l])=>`<button type="button" class="kpi ${(z===zoneSel&&z!=='ORD')||(z==='ORD'&&$('fo').checked)?'sel':''}" data-z="${z}"><b>${v}</b><span>${l}</span></button>`).join('');
+  for(const b of $('kpis').querySelectorAll('.kpi'))b.onclick=()=>{const z=b.dataset.z;
+    if(z==='ORD'){$('fo').checked=!$('fo').checked}else{zoneSel=zoneSel===z?'':z;$('fz').value=zoneSel}page=0;apply()};
+}
+const COLS=[['m','Material'],['d','Descrição'],['u','Unidade'],['t','Tipo'],['z','Zona'],['pr','Prioridade',1],['bar','Buffer'],['fl','Fluxo líquido',1],['tor','TOR',1],['toy','TOY',1],['tog','TOG',1],['adu','ADU',1],['dlt','DLT',1],['nip','NIP sugerida',1],['de','Entrega'],['umb','UMB']];
+function apply(){
+  const q=$('q').value.trim().toLowerCase(),u=$('fu').value,t=$('ft').value,o=$('fo').checked;zoneSel=$('fz').value;
+  const base=rows.filter(r=>(!u||r.u===u)&&(!t||r.t===t)&&(!q||r.m.toLowerCase().includes(q)||r.d.toLowerCase().includes(q)));
+  kpis(base);
+  view=base.filter(r=>(!zoneSel||r.z===zoneSel)&&(!o||r.nip>0));
+  view.sort((a,b)=>{const x=a[sortK],y=b[sortK];return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*sortD});
+  render();
+}
+function bar(r){
+  if(!(r.tog>0))return '<span class="note">sem buffer</span>';
+  const max=Math.max(r.tog,r.fl)*1.05,p=v=>Math.max(0,v/max*100);
+  return `<div class="bar" title="FL ${nf.format(r.fl)} | TOG ${nf.format(r.tog)}"><i class="r" style="width:${p(r.tor)}%"></i><i class="y" style="width:${p(r.toy-r.tor)}%"></i><i class="g" style="width:${p(r.tog-r.toy)}%"></i><b style="left:calc(${Math.min(100,p(Math.max(r.fl,0)))}% - 1px)"></b></div>`;
+}
+function render(){
+  $('th').innerHTML=COLS.map(([k,l,n])=>`<th class="${n?'n':''}" data-k="${k}">${l}${sortK===k?(sortD>0?' ↑':' ↓'):''}</th>`).join('');
+  for(const th of $('th').children)th.onclick=()=>{const k=th.dataset.k;if(k==='bar')return;sortD=sortK===k?-sortD:1;sortK=k;apply()};
+  const pages=Math.max(1,Math.ceil(view.length/PS));page=Math.min(page,pages-1);
+  const slice=view.slice(page*PS,page*PS+PS);
+  const fd=k=>k?`${k.slice(8,10)}/${k.slice(5,7)}/${k.slice(0,4)}`:'';
+  $('tb').innerHTML=slice.length?slice.map(r=>`<tr><td>${esc(r.m)}</td><td class="desc">${esc(r.d)}</td><td>${esc(r.u)}</td><td>${esc(r.t)}</td><td>${r.err?'<span class="note">'+esc(r.err)+'</span>':`<span class="zone z-${esc(r.z)}">${esc(ZL[r.z]||r.z)}</span>`}</td><td class="n">${nf0.format(r.pr*100)}%</td><td>${bar(r)}</td><td class="n">${nf.format(r.fl)}</td><td class="n">${nf.format(r.tor)}</td><td class="n">${nf.format(r.toy)}</td><td class="n">${nf.format(r.tog)}</td><td class="n">${nf.format(r.adu)}</td><td class="n">${nf.format(r.dlt)}</td><td class="n">${r.nip>0?'<b>'+nf0.format(r.nip)+'</b>':''}</td><td>${r.nip>0?fd(r.de):''}</td><td>${esc(r.umb)}</td></tr>`).join(''):`<tr><td colspan="${COLS.length}" class="note" style="padding:20px">Nenhum item com esses filtros.</td></tr>`;
+  $('pg').textContent=`${nf0.format(view.length)} itens · página ${page+1} de ${pages}`;
+  $('prev').disabled=page===0;$('next').disabled=page>=pages-1;
+}
+for(const id of ['q','fu','ft','fz','fo'])$(id).addEventListener(id==='q'?'input':'change',()=>{page=0;apply()});
+$('prev').onclick=()=>{page--;render()};$('next').onclick=()=>{page++;render()};
+
+let dl=null;
+(async()=>{try{dl=await window.claude?.use?.('downloads')}catch{}
+  if(!dl){$('dlNote').textContent='Downloads indisponíveis nesta visualização. Abra a página no claude.ai para baixar os arquivos.'}})();
+const stamp=()=>($('hoje').value||today()).split('-').join('.');
+function getFile(type,name){return new Promise(res=>{pending=res;getWorker().postMessage({type,name})})}
+async function save(type,name){
+  if(!dl){$('dlNote').textContent='Downloads indisponíveis nesta visualização.';return}
+  try{const m=await getFile(type,name);await dl.save({filename:m.name,data:m.data});$('dlNote').textContent=`${m.name} salvo.`}
+  catch(e){$('dlNote').textContent=e&&e.code==='declined'?'Download cancelado.':'Não foi possível salvar: '+(e&&e.message||e)}
+}
+$('dlTxt').onclick=()=>save('txt',`CARGA_SAP_DDMRP_${stamp()}.txt`);
+$('dlXlsx').onclick=()=>save('xlsx',`DDMRP_PILOTO_${stamp()}.xlsx`);
+renderFiles();
+}
+</script>
+</body>
+</html>

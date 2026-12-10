@@ -40,6 +40,11 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 - Tipo de material: ZFE → produto pronto; ZHA + F → terceirizado; ZHA demais → manufaturado; ZHI → consumível; ZRO → matéria-prima.
 - `npx tsx scripts/run.ts <pasta-do-dia> <AAAA-MM-DD> [saida.xlsx]` roda tudo e compara com parametros.xlsx.
 
+## Artefato do piloto
+- `web/page.html` + `src/web/worker.ts` → `npm run build:web` gera `dist/ddmrp-piloto.html` (arquivo único, motor num Web Worker).
+- A página lê a pasta do dia no navegador (nada sai do computador), mostra o planejamento por prioridade e baixa o TXT de carga e o resultado em XLSX.
+- Data de entrega = DLT-ésimo dia do horizonte do item (parte inteira do DLT, pula bloqueados; úteis se o item é UTIL). Com o ADU antigo, o TXT sai idêntico ao CARGA_SAP_PYTHON de 09/12.
+
 ## Uso
 ```
 npm install
