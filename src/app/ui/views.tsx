@@ -40,6 +40,8 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
   const [aberto, setAberto] = useState('');
+  /** Quantidade do disparo que vale: a decidida (ajustada ou recusada = 0) ou a sugestão. */
+  const qDisp = (r: AppRow) => disparoDecidido(r, ctx.decisions.get(r.m));
   const [recusa, setRecusa] = useState('');
   const [acao, setAcao] = useState<'aprovar' | 'recusar'>('recusar');
   const [mot, setMot] = useState('');
@@ -67,7 +69,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
     });
     return v.sort((a, b) => {
       if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;
-      const val = (r: AppRow) => (sortK === 'otog' ? otog(r) * (r.pu || 1) : sortK === 'atraso' ? atrasoDisparo(r).valor || atrasoDisparo(r).excedente * 1e-6 : r[sortK as keyof AppRow]);
+      const val = (r: AppRow) => (sortK === 'valorDisp' ? qDisp(r) * (r.pu || 0) + qDisp(r) * 1e-9 : sortK === 'diasDisp' ? (qDisp(r) > 0 ? Math.min(diasCobertura(qDisp(r), r.adu), 1e9) : -1) : sortK === 'otog' ? otog(r) * (r.pu || 1) : sortK === 'atraso' ? atrasoDisparo(r).valor || atrasoDisparo(r).excedente * 1e-6 : r[sortK as keyof AppRow]);
       const x = val(a), y = val(b);
       return (typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y))) * sortD;
     });
@@ -115,7 +117,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   );
   const th = (k: SortK, label: string, n?: boolean) => (
     <th class={n ? 'n' : ''} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
-      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : k === 'otog' || k === 'sug' || k === 'atraso' ? -1 : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
+      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : k === 'otog' || k === 'sug' || k === 'atraso' || k === 'valorDisp' || k === 'diasDisp' ? -1 : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
     </th>
   );
 
@@ -161,14 +163,14 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       <div class="scroll"><table class="plan fixo comdet">
         <colgroup>
           {ctx.canDecide && <col style={{ width: '34px' }} />}
-          <col style={{ width: '19%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
-          <col style={{ width: '10%' }} /><col style={{ width: '12%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} />
-          <col style={{ width: '7.5%' }} /><col style={{ width: '9%' }} /><col style={{ width: '116px' }} />
+          <col style={{ width: '17%' }} /><col style={{ width: '5%' }} /><col style={{ width: '8%' }} />
+          <col style={{ width: '9%' }} /><col style={{ width: '11%' }} /><col style={{ width: '8%' }} /><col style={{ width: '8%' }} />
+          <col style={{ width: '8.5%' }} /><col style={{ width: '6%' }} /><col style={{ width: '7.5%' }} /><col style={{ width: '8%' }} /><col style={{ width: '116px' }} />
         </colgroup>
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo · % amarelo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item · unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('valorDisp', 'Valor disparo', true)}{th('diasDisp', 'Dias disparo', true)}{th('atraso', 'Atraso disparo · % amarelo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.flatMap((r) => {
@@ -179,13 +181,15 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                   onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
                 <td class="it">
                   <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</div>
-                  <div class="it2" title={r.d}>{r.d}</div>
+                  <div class="it2" title={`${r.u} · ${r.d}`}><b class="un">{r.u}</b> · {r.d}</div>
                 </td>
-                <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
+                <td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
                 <td><BufferBar r={r} />{r.tog > 0 && <><div class="note num">TOG {nc(r.tog)}</div><div class="note num">ADU {nc(r.adu, 1)}</div></>}</td>
                 <td class="n">{r.tog > 0 ? <><b title={nf0.format(r.fl)}>{nc(r.fl)}</b><div class="note">{nc(r.est)} est.</div><div class="note">+ {nc(r.ab)} NIP</div></> : ''}</td>
-                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div><Cobertura q={d && d.st === 'ajustada' ? d.q : r.sug} adu={r.adu} lim={ctx.limite(r)} /></> : <span class="note">·</span>}</td>
+                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
+                <td class="n">{r.sug > 0 ? (r.pu > 0 ? <b title={brl0.format(qDisp(r) * r.pu)}>{brlK.format(qDisp(r) * r.pu)}</b> : <span class="note">sem custo</span>) : <span class="note">·</span>}</td>
+                <td class="n">{r.sug > 0 ? <Cobertura q={qDisp(r)} adu={r.adu} lim={ctx.limite(r)} /> : <span class="note">·</span>}</td>
                 <td class="n"><Atraso r={r} /></td>
                 <td class="n">{otog(r) > 0 ? <><b class="exc" title={nf0.format(otog(r))}>+{nc(otog(r))}</b>{r.pu > 0 && <div class="note" title={brl0.format(otog(r) * r.pu)}>{brlC.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide && <>
@@ -194,7 +198,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 </>}<Mais on={on} onClick={() => setAberto(on ? '' : r.m)} /></td>
               </tr>
             );
-            const cols = ctx.canDecide ? 12 : 11;
+            const cols = ctx.canDecide ? 13 : 12;
             const out = [tr];
             if (recusa === r.m) out.push(
               <tr class="det rec"><td colSpan={cols}>
@@ -207,7 +211,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
               </td></tr>);
             if (on) out.push(<tr class="det"><td colSpan={cols}><OrdensItem r={r} hoje={ctx.runId} /></td></tr>);
             return out;
-          }) : <tr><td colSpan={12} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
+          }) : <tr><td colSpan={13} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
@@ -215,7 +219,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   );
 }
 
-type SortK = keyof AppRow | 'camada' | 'otog' | 'atraso';
+type SortK = keyof AppRow | 'camada' | 'otog' | 'atraso' | 'valorDisp' | 'diasDisp';
 const ZORD: Record<string, number> = { VERMELHO: 0, AMARELO: 1, VERDE: 2, EXCESSO: 3 };
 /** Camada para priorizar: vermelho, amarelo, verde, excesso; sem buffer por último. */
 const camadaOrd = (r: AppRow) => (r.err || !(r.tog > 0) ? 9 : ZORD[r.z] ?? 8);
@@ -225,6 +229,7 @@ const cmp = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractio
 /** Números grandes compactos (1,3 mi; 165 mil) para caber na coluna; o valor exato fica na dica. */
 const nc = (x: number, dec = 0) => (Math.abs(x) >= 100_000 ? cmp.format(x) : dec ? nf.format(x) : nf0.format(x));
 const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
+const brlK = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 0 });
 const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 /** Dias de consumo que o disparo cobre; acima de 180 dias, alerta. */
@@ -232,7 +237,7 @@ function Cobertura({ q, adu, lim }: { q: number; adu: number; lim: number }) {
   const d = diasCobertura(q, adu);
   if (!(q > 0)) return null;
   const longo = d > lim;
-  return <div class={longo ? 'cob longo' : 'note'} title={longo ? `Cobre ${Number.isFinite(d) ? nf0.format(d) : '∞'} dias de consumo, acima de ${lim}: aprovar pede motivo` : `Cobre ${Number.isFinite(d) ? nf0.format(d) : '∞'} dias de consumo`}>{Number.isFinite(d) ? `${nf0.format(d)} d cob.` : 'sem ADU'}</div>;
+  return <div class={longo ? 'cob longo' : 'cob'} title={longo ? `Cobre ${Number.isFinite(d) ? nf0.format(d) : '∞'} dias de consumo, acima de ${lim}: aprovar pede motivo` : `Cobre ${Number.isFinite(d) ? nf0.format(d) : '∞'} dias de consumo`}>{Number.isFinite(d) ? `${nf0.format(d)} d` : 'sem ADU'}</div>;
 }
 
 /** Atraso do disparo: % do amarelo que o disparo consome (o que passa do verde), em valor e dias. */
