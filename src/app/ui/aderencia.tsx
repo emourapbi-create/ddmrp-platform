@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
-import { aderencia, indiceAderencia, type AppRow, type StAderencia } from '../model';
+import { aderencia, disparoDecidido, indiceAderencia, type AppRow, type StAderencia } from '../model';
 import type { Ctx } from './ctx';
-import { Multi, Pager, cod, has, joinSel, nf0, uniq } from './parts';
+import { Multi, Pager, cod, has, joinSel, nf0, takePreset, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 import { useFilters } from './views';
 
@@ -18,16 +18,12 @@ type SK = 'm' | 'u' | 'pl' | 't' | 'st' | 'planejado' | 'ordens' | 'dif' | 'desv
 const val = (x: { r: AppRow; a: ReturnType<typeof aderencia> }, k: SK): number | string =>
   k === 'm' || k === 'u' || k === 'pl' || k === 't' ? x.r[k] : k === 'st' ? x.a.st : k === 'dif' ? Math.abs(x.a.dif) : k === 'desvio' ? (Number.isFinite(x.a.desvio) ? x.a.desvio : 1e12) : x.a[k];
 
-/** Disparo considerado: o decidido pelo planejador (ajustado ou recusado) ou a sugestão. */
-function disparo(r: AppRow, ctx: Ctx) {
-  const d = ctx.decisions.get(r.m);
-  return !d ? r.sug : d.st === 'recusada' ? 0 : d.st === 'ajustada' ? d.q : r.sug;
-}
+const disparo = (r: AppRow, ctx: Ctx) => disparoDecidido(r, ctx.decisions.get(r.m));
 
 /** Aderência do planejamento: ordens abertas no SAP × NIPs abertas + disparo. */
 export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string, rows: Record<string, unknown>[]) => Promise<void> }) {
   const f = useFilters('d.', ctx);
-  const [st, setSt] = useState<string>(joinSel(['abrir', 'corte']));
+  const [st, setSt] = useState<string>(() => takePreset('d.st') ?? joinSel(['abrir', 'corte']));
   const [page, setPage] = useState(0);
   const [msg, setMsg] = useState('');
   const [sortK, setSortK] = useState<SK>('valor');

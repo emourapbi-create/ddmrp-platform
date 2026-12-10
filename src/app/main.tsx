@@ -11,6 +11,7 @@ import { ItemDrawer } from './ui/item';
 import { fd, nf0 } from './ui/parts';
 import { Historico, Planejamento } from './ui/views';
 import { Execucao } from './ui/execucao';
+import { setPreset } from './ui/parts';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
@@ -196,6 +197,7 @@ function App() {
     decide: async (d) => { await store!.setDecision(runId, d); (store as any).dirty = true; },
     undecide: async (m) => { await store!.clearDecision(runId, m); },
     open: setOpenM,
+    nav: (t, p) => { setPreset(p); go(t); window.scrollTo(0, 0); },
   };
   const openRow = useMemo(() => rows.find((r) => r.m === openM), [rows, openM]);
   const cur = runs.find((r) => r.id === runId);

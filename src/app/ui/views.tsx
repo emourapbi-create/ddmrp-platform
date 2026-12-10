@@ -1,22 +1,22 @@
 import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
-import { atrasoDisparo, type AppRow } from '../model';
+import { atrasoDisparo, disparoAtrasado, type AppRow } from '../model';
 import type { Ctx } from './ctx';
 import {
-  BufferBar, Pager, cod, SL, Select, Multi, has, sel as selOf, NONE, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq,
+  BufferBar, Pager, cod, SL, Select, Multi, has, sel as selOf, NONE, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq, initial, takePreset,
 } from './parts';
 
 const PS = 100;
 
 export function useFilters(prefix: string, ctx: Ctx) {
   const [q, setQ] = useState('');
-  const [pl, setPl0] = useState(remembered(prefix + 'pl', ctx.meus.size ? '__meus' : ''));
+  const [pl, setPl0] = useState(() => initial(prefix + 'pl', ctx.meus.size ? '__meus' : ''));
   const setPl = (v: string) => { setPl0(v); remember(prefix + 'pl', v); };
   const plOk = (r: AppRow) => !pl || (pl !== NONE && selOf(pl).some((v) => (v === '__meus' ? !ctx.meus.size || ctx.meus.has(r.pl) : v === r.pl)));
   const plOpts: Array<[string, string]> = [...(ctx.meus.size ? [['__meus', 'Meus planejadores'] as [string, string]] : []),
     ...[...new Set(ctx.rows.map((r) => r.pl).filter(Boolean))].sort().map((x) => [x, x] as [string, string])];
-  const [u, setU0] = useState(remembered(prefix + 'u'));
-  const [t, setT0] = useState(remembered(prefix + 't'));
+  const [u, setU0] = useState(() => initial(prefix + 'u'));
+  const [t, setT0] = useState(() => initial(prefix + 't'));
   const setU = (v: string) => { setU0(v); remember(prefix + 'u', v); };
   const setT = (v: string) => { setT0(v); remember(prefix + 't', v); };
   const match = (r: AppRow) => plOk(r) && has(u, r.u) && has(t, r.t)
@@ -27,14 +27,14 @@ export function useFilters(prefix: string, ctx: Ctx) {
 /* ---------------- Planejamento ---------------- */
 
 type Sit = 'pendente' | 'ordens' | 'atrasados' | 'decididas' | 'recusada' | 'todos';
-const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (além do verde)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
+const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (fluxo no vermelho)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
-  const [z, setZ] = useState('');
-  const [sit, setSit] = useState<string>('');
-  const [sortK, setSortK] = useState<SortK>('camada');
-  const [sortD, setSortD] = useState(1);
+  const [z, setZ] = useState(() => takePreset('p.z') ?? '');
+  const [sit, setSit] = useState<string>(() => takePreset('p.sit') ?? '');
+  const [sortK, setSortK] = useState<SortK>(() => (takePreset('p.sort') as SortK) ?? 'camada');
+  const [sortD, setSortD] = useState(() => Number(takePreset('p.dir') ?? 1));
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
@@ -46,7 +46,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       if (r.z) c[r.z]++;
       const s = situacao(r, ctx.decisions.get(r.m));
       if (r.sug > 0) c.ordens++;
-      if (atrasoDisparo(r).dias > 0) c.atrasados++;
+      if (disparoAtrasado(r)) c.atrasados++;
       if (s) c[s]++;
     }
     return c;
@@ -58,7 +58,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       if (!sit) return true;
       if (sit === NONE) return false;
       const s = situacao(r, ctx.decisions.get(r.m));
-      return selOf(sit).some((x) => x === 'ordens' ? r.sug > 0 : x === 'atrasados' ? atrasoDisparo(r).dias > 0 : x === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === x);
+      return selOf(sit).some((x) => x === 'ordens' ? r.sug > 0 : x === 'atrasados' ? disparoAtrasado(r) : x === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === x);
     });
     return v.sort((a, b) => {
       if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;

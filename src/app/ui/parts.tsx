@@ -140,3 +140,14 @@ export function remembered(key: string, fallback = ''): string {
 export function remember(key: string, v: string) {
   try { localStorage.setItem('ddmrp.' + key, v); } catch { /* sem armazenamento local */ }
 }
+
+/** Filtros pedidos por outra aba (drill-down das Análises): lidos uma vez quando a aba de destino abre. */
+const preset = new Map<string, string>();
+export function setPreset(p: Record<string, string>) { preset.clear(); for (const [k, v] of Object.entries(p)) preset.set(k, v); }
+export function takePreset(key: string): string | undefined { const v = preset.get(key); preset.delete(key); return v; }
+/** Valor pedido por outra aba; senão o lembrado (que passa a ser o pedido). */
+export function initial(key: string, fallback = ''): string {
+  const v = takePreset(key);
+  if (v != null) { remember(key, v); return v; }
+  return remembered(key, fallback);
+}

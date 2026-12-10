@@ -293,6 +293,17 @@ export function atrasoDisparo(r: AppRow): { dias: number; excedente: number; xVe
   return { dias: r.adu > 0 ? excedente / r.adu : 0, excedente, xVerde: verde > 0 ? r.sug / verde : 0, nivel: r.fl <= r.tor ? 'critico' : 'alerta' };
 }
 
+/**
+ * Disparo atrasado: o disparo saiu com o fluxo líquido já no vermelho (consumiu todo o amarelo).
+ * Obs.: "disparo maior que o verde" vale para quase todo disparo (NIP = TOG − FL ≥ verde quando FL < TOY), por isso não serve de índice.
+ */
+export const disparoAtrasado = (r: AppRow) => atrasoDisparo(r).nivel === 'critico';
+
+/** Disparo considerado na aderência: o decidido pelo planejador (ajustado ou recusado) ou a sugestão. */
+export function disparoDecidido(r: AppRow, d?: Decision): number {
+  return !d ? r.sug : d.st === 'recusada' ? 0 : d.st === 'ajustada' ? d.q : r.sug;
+}
+
 /* ---------------- aderência do planejamento ---------------- */
 
 export type StAderencia = 'abrir' | 'ok' | 'corte' | 'sem';
@@ -319,3 +330,37 @@ export function indiceAderencia(list: Array<{ valor: number; valorPlan: number; 
   const pct = (d: number, p: number) => (p > 0 ? Math.max(0, 1 - d / p) : null);
   return { valor: pct(dv, pv), qtd: pct(dq, pq), desvioValor: dv, planejadoValor: pv };
 }
+
+/* ---------------- resumo (drill-down das análises) ---------------- */
+
+/** Indicadores centrais de um conjunto: OTOG, disparos atrasados, críticos e excesso na execução, aderência ao plano. */
+export interface Ind {
+  n: number; buf: number;
+  otogN: number; otogV: number;
+  disp: number; dispAtr: number; dispAtrV: number;
+  crit: number; critV: number; exc: number; excV: number;
+  adeN: number; dv: number; pv: number; corteN: number; corteV: number;
+}
+export const indZero = (): Ind => ({ n: 0, buf: 0, otogN: 0, otogV: 0, disp: 0, dispAtr: 0, dispAtrV: 0, crit: 0, critV: 0, exc: 0, excV: 0, adeN: 0, dv: 0, pv: 0, corteN: 0, corteV: 0 });
+export function indAdd(o: Ind, r: AppRow, d?: Decision): Ind {
+  if (r.err) return o;
+  const p = r.pu > 0 ? r.pu : 0;
+  o.n++;
+  if (!(r.tog > 0)) return o;
+  o.buf++;
+  if (r.fl > r.tog) { o.otogN++; o.otogV += (r.fl - r.tog) * p; }
+  if (r.sug > 0) { o.disp++; if (disparoAtrasado(r)) { o.dispAtr++; o.dispAtrV += r.sug * p; } }
+  const e = execucao(r);
+  if (e.st === 'ruptura' || e.st === 'critico') { o.crit++; o.critV += Math.max(0, e.b.min - r.est) * p; }
+  if (e.st === 'excesso') { o.exc++; o.excV += (r.est - e.b.tog) * p; }
+  const a = aderencia(r, disparoDecidido(r, d));
+  if (a.st !== 'sem') { o.adeN++; o.dv += a.valor; o.pv += a.valorPlan; if (a.st === 'corte') { o.corteN++; o.corteV += a.valor; } }
+  return o;
+}
+export const indPct = (o: Ind) => ({
+  otog: o.buf ? o.otogN / o.buf : null,
+  disp: o.disp ? o.dispAtr / o.disp : null,
+  crit: o.buf ? o.crit / o.buf : null,
+  exc: o.buf ? o.exc / o.buf : null,
+  ade: o.pv > 0 ? Math.max(0, 1 - o.dv / o.pv) : null,
+});

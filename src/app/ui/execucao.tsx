@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { bandaExec, execucao, type AppRow, type StExec } from '../model';
 import type { Ctx } from './ctx';
-import { Multi, Pager, cod, has, nf, nf0, uniq } from './parts';
+import { Multi, Pager, cod, has, nf, nf0, takePreset, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 import { useFilters } from './views';
 
@@ -28,7 +28,7 @@ const val = (x: X, k: SK): number | string =>
 /** Execução: estoque físico frente à banda esperada (mínimo = TOR, máximo = TOR + verde/2). */
 export function Execucao({ ctx }: { ctx: Ctx }) {
   const f = useFilters('e.', ctx);
-  const [st, setSt] = useState('');
+  const [st, setSt] = useState(() => takePreset('e.st') ?? '');
   const [page, setPage] = useState(0);
   const [sortK, setSortK] = useState<SK>('valor');
   const [sortD, setSortD] = useState(-1);

@@ -5,6 +5,7 @@ import {
 } from '../model';
 import type { Ctx } from './ctx';
 import { Detalhe } from './detalhe';
+import { Resumo } from './resumo';
 import { Multi, Select, fd, has, joinSel, nf, nf0, remember, remembered, sel, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 
@@ -22,14 +23,14 @@ const NOME_PLAN = ['Ruptura', 'Risco', 'Baixo', 'Normal', 'Excesso', 'Sem buffer
 const NOME_EXEC = ['Ruptura', 'Crítico', 'Alerta inferior', 'OK', 'Alerta superior', 'Excesso', 'Sem buffer'];
 void ST_PLAN; void ST_EXEC;
 
-type Sub = 'unidades' | 'gerencial' | 'historico' | 'detalhe';
-const SUBS: Array<[Sub, string]> = [['unidades', 'Visão por níveis'], ['gerencial', 'Visão gerencial'], ['historico', 'Histórico'], ['detalhe', 'Tabela detalhada']];
+type Sub = 'resumo' | 'unidades' | 'gerencial' | 'historico' | 'detalhe';
+const SUBS: Array<[Sub, string]> = [['resumo', 'Resumo'], ['unidades', 'Visão por níveis'], ['gerencial', 'Visão gerencial'], ['historico', 'Histórico'], ['detalhe', 'Tabela detalhada']];
 type Dim = 'unidade' | 'tipo' | 'planejador' | 'grupo';
 const DIMS: Array<[Dim, string]> = [['unidade', 'Unidade'], ['tipo', 'Ponto de desacoplamento'], ['planejador', 'Planejador'], ['grupo', 'Grupo de planejamento']];
 
 /** Análise de impacto: buffers e estoque em valor e em dias, item a item, somados nos níveis. */
 export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string, rows: Record<string, unknown>[]) => Promise<void> }) {
-  const [sub, setSub] = useState<Sub>((remembered('a.sub') as Sub) || 'unidades');
+  const [sub, setSub] = useState<Sub>((remembered('a.sub2') as Sub) || 'resumo');
   const [t, setT] = useState(remembered('a.t'));
   const [u, setU] = useState(remembered('a.u'));
   const [pl, setPl] = useState(remembered('a.pl'));
@@ -70,15 +71,16 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
         </div>
       </div>
       <nav class="subtabs" aria-label="Análises">
-        {SUBS.map(([k, l]) => <button type="button" class={sub === k ? 'on' : ''} aria-pressed={sub === k} onClick={() => { setSub(k); remember('a.sub', k); }}>{l}</button>)}
+        {SUBS.map(([k, l]) => <button type="button" class={sub === k ? 'on' : ''} aria-pressed={sub === k} onClick={() => { setSub(k); remember('a.sub2', k); }}>{l}</button>)}
       </nav>
       {semCusto && <p class="warn">Esta rodada foi calculada sem o custo.xlsx, então os valores estão zerados. Inclua o arquivo na carga do dia e recalcule.</p>}
-      {sub === 'unidades' ? <Niveis ctx={ctx} base={base} gruposDo={gruposDo} />
+      {sub === 'resumo' ? <Resumo ctx={ctx} base={base} escopo={{ u, t, pl: pl || (plsGrupo ? joinSel([...plsGrupo]) : '') }} />
+        : sub === 'unidades' ? <Niveis ctx={ctx} base={base} gruposDo={gruposDo} />
         : sub === 'gerencial' ? <Gerencial base={base} tipos={t ? tipos.filter((x) => has(t, x)) : tipos} />
         : sub === 'historico' ? <Historico ctx={ctx} passa={passa} />
         : <Detalhe ctx={ctx} base={base} gruposDo={gruposDo} exportar={exportar} />}
       <p class="note">Valores = quantidade × custo unitário do SAP, item a item. Dias = valor ÷ consumo diário em valor (ADU × custo) do mesmo conjunto.
-        Segurança = vermelho; médio = vermelho + metade do verde; máximo = topo do verde. Faixa ideal do estoque físico: do vermelho até vermelho + verde.</p>
+        Segurança = vermelho; médio = vermelho + metade do verde; máximo = topo do verde. Banda do estoque físico: do vermelho (mínimo) até vermelho + metade do verde (máximo).</p>
     </section>
   );
 }

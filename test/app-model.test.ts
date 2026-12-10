@@ -128,3 +128,17 @@ describe('execução: banda de estoque', () => {
     expect(e.dif).toBe(60); expect(e.valor).toBe(120); expect(e.dias).toBe(6);
   });
 });
+
+import { indAdd, indPct, indZero } from '../src/app/model';
+describe('resumo: índices centrais', () => {
+  it('conta OTOG, críticos e excesso sobre os itens com buffer', () => {
+    const o = indZero();
+    indAdd(o, row({ tor: 100, toy: 300, tog: 500, fl: 600, est: 600, pu: 1 }));   // OTOG e excesso (est > 300)
+    indAdd(o, row({ tor: 100, toy: 300, tog: 500, fl: 400, est: 20, pu: 1 }));    // crítico
+    indAdd(o, row({ tor: 0, toy: 0, tog: 0 }));                                   // sem buffer
+    const p = indPct(o);
+    expect(o.n).toBe(3); expect(o.buf).toBe(2);
+    expect(p.otog).toBe(0.5); expect(p.crit).toBe(0.5); expect(p.exc).toBe(0.5);
+    expect(o.otogV).toBe(100); expect(o.critV).toBe(80); expect(o.excV).toBe(300);
+  });
+});
