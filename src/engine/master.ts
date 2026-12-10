@@ -1,8 +1,9 @@
 /**
  * Cadastro mestre da plataforma (Eduardo, 10/12/2026):
- *  - Perfil de buffer (faixas de DLT e de variabilidade com seus fatores LTF e VF) em três camadas:
- *    item  ›  planejador MRP do SAP (por ponto de desacoplamento)  ›  unidade de negócio × ponto de desacoplamento.
- *    Cada campo vale da camada mais específica que o preencheu.
+ *  - Perfil de buffer (faixas de DLT e de variabilidade com seus fatores LTF e VF), cadastro próprio da plataforma:
+ *    padrão por unidade de negócio × ponto de desacoplamento, replicado numa matriz
+ *    unidade × ponto de desacoplamento × planejador MRP (cada linha com valores completos, que o planejador pode mudar).
+ *    O item pode ter faixas próprias por cima. Ordem: item › matriz › padrão da unidade (› padrão "Outros").
  *  - Parâmetros do item (DLT, lotes, janela do ADU…) com valor base do SAP/ajustes e alteração por item.
  */
 import type { GroupProfile } from './types';
@@ -12,8 +13,29 @@ import type { TipoDia } from './demand';
 export type FactorProfile = Omit<GroupProfile, 'unidade' | 'tipoMaterial'>;
 export const PROFILE_FIELDS: Array<keyof FactorProfile> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
 
-/** Perfil de um planejador MRP para um ponto de desacoplamento. Campos ausentes herdam da unidade × tipo. */
-export interface PlannerProfile extends Partial<FactorProfile> { planejador: string; tipoMaterial: string }
+/** Linha da matriz: perfil completo de um planejador MRP numa unidade e ponto de desacoplamento. */
+export interface MatrixProfile extends GroupProfile { planejador: string }
+export const matrixKey = (unidade: string, tipoMaterial: string, planejador: string) => `${unidade}|${tipoMaterial}|${planejador}`;
+
+/** Linhas que faltam na matriz para as combinações de itens, criadas com o padrão da unidade × ponto. */
+export function completaMatriz(
+  matriz: MatrixProfile[], base: GroupProfile[], combos: Iterable<{ unidade: string; tipoMaterial: string; planejador: string }>,
+): MatrixProfile[] {
+  const have = new Set(matriz.map((m) => matrixKey(m.unidade, m.tipoMaterial, m.planejador)));
+  const b = new Map(base.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
+  const out: MatrixProfile[] = [];
+  for (const c of combos) {
+    const k = matrixKey(c.unidade, c.tipoMaterial, c.planejador);
+    const g = b.get(`${c.unidade}|${c.tipoMaterial}`) ?? b.get(`Outros|${c.tipoMaterial}`);
+    if (have.has(k) || !g) continue;
+    have.add(k);
+    out.push({ ...g, unidade: c.unidade, tipoMaterial: c.tipoMaterial, planejador: c.planejador });
+  }
+  return out;
+}
+
+/** Perfil igual nos dez campos? */
+export const sameProfile = (a: Partial<FactorProfile>, b: Partial<FactorProfile>) => PROFILE_FIELDS.every((f) => a[f] === b[f]);
 
 /** Parâmetros do item que podem ser alterados no cadastro. Ausente = vale o valor do SAP / ajustes. */
 export interface ItemParams {
@@ -28,9 +50,10 @@ export const ITEM_FIELDS: Array<Exclude<keyof ItemParams, 'perfil'>> = ['ltFab',
 export type ProfileSource = 'item' | 'planejador' | 'unidade';
 
 export interface MasterData {
-  /** Perfis base (unidade × tipo). Se vazio, vale o parametros_de_grupo.xlsx do dia. */
+  /** Padrão por unidade × ponto de desacoplamento. */
   base?: GroupProfile[];
-  planejadores?: PlannerProfile[];
+  /** Matriz unidade × ponto de desacoplamento × planejador. */
+  matriz?: MatrixProfile[];
   itens?: Map<string, ItemParams>;
 }
 
@@ -42,16 +65,14 @@ const has = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
  */
 export function resolveProfile(
   unidade: string, tipoMaterial: string, planejador: string,
-  base: Map<string, GroupProfile>, planners: Map<string, PlannerProfile>, item?: Partial<FactorProfile>,
+  base: Map<string, GroupProfile>, matriz: Map<string, MatrixProfile>, item?: Partial<FactorProfile>,
 ): { perfil: GroupProfile; origem: ProfileSource } | null {
-  const b = base.get(`${unidade}|${tipoMaterial}`) ?? base.get(`Outros|${tipoMaterial}`);
+  const m = matriz.get(matrixKey(unidade, tipoMaterial, planejador));
+  const b = m ?? base.get(`${unidade}|${tipoMaterial}`) ?? base.get(`Outros|${tipoMaterial}`);
   if (!b) return null;
-  const p = planejador ? planners.get(`${planejador}|${tipoMaterial}`) : undefined;
-  const out: GroupProfile = { ...b };
-  let origem: ProfileSource = 'unidade';
-  for (const f of PROFILE_FIELDS) {
-    if (p && has(p[f])) { out[f] = p[f] as number; origem = 'planejador'; }
-  }
+  const out = { unidade, tipoMaterial } as GroupProfile;
+  for (const f of PROFILE_FIELDS) out[f] = b[f];
+  let origem: ProfileSource = m ? 'planejador' : 'unidade';
   for (const f of PROFILE_FIELDS) {
     if (item && has(item[f])) { out[f] = item[f] as number; origem = 'item'; }
   }

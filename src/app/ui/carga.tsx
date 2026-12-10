@@ -4,7 +4,7 @@ import { ZL, ZONES, fd, nf0, today } from './parts';
 
 export const NEED: Array<[string, string]> = [
   ['cadastro', 'cadastro.xlsx'], ['demanda', 'demanda.xlsx'], ['estrutura', 'estrutura.xlsx'], ['estoque', 'estoque.xlsx'],
-  ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'], ['ajustes', 'ajustes.xlsx'], ['grupos', 'parametros_de_grupo.xlsx'],
+  ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'], ['ajustes', 'ajustes.xlsx'],
   ['daf', 'daf.xlsx'], ['calendario', 'calendario.xlsx'],
 ];
 
@@ -30,7 +30,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
     }
     setPicked(p); setRows(null);
   };
-  const need = NEED.filter(([k]) => !(temPerfis && k === 'grupos'));
+  const need = NEED;
   const n = need.filter(([k]) => picked[k]).length;
   const say = (s: string, e = false) => { setStatus(s); setErr(e); };
 
@@ -78,7 +78,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
           </div>
         </div>
         <div class="row">
-          <button type="button" class="primary" disabled={busy || n < need.length} onClick={calc}>Calcular</button>
+          <button type="button" class="primary" disabled={busy || n < need.length || !temPerfis} onClick={calc}>Calcular</button>
           {rows && <button type="button" class="primary" disabled={busy} onClick={pub}>{shared ? 'Publicar para a equipe' : 'Abrir no planejamento'}</button>}
         </div>
         <p class={`status ${err ? 'err' : ''}`} role="status" aria-live="polite">
@@ -98,7 +98,8 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
           {need.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label}</li>)}
         </ul>
         <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
-        <p class="note">{temPerfis ? 'Perfis de buffer e parâmetros alterados vêm dos Cadastros; o parametros_de_grupo.xlsx não é mais necessário.' : 'Perfis de buffer do parametros_de_grupo.xlsx (importe-os em Cadastros para editar na aplicação). Parâmetros alterados por item vêm dos Cadastros.'}</p>
+        <p class="note">Perfis de buffer e parâmetros alterados dos itens vêm dos Cadastros da aplicação.</p>
+        {!temPerfis && <p class="warn">Os perfis de buffer ainda não estão cadastrados: o cálculo não roda sem eles.</p>}
         <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
       </div>
     </section>

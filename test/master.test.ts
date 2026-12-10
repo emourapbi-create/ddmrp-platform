@@ -1,28 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { applyItemParams, resolveProfile, validaPerfil, type GroupProfile, type PlannerProfile } from '../src/engine';
+import { applyItemParams, completaMatriz, resolveProfile, sameProfile, validaPerfil, type GroupProfile, type MatrixProfile } from '../src/engine';
 import { planejadorCol } from '../src/pipeline/loaders';
 
 const g: GroupProfile = { unidade: 'Agrícola', tipoMaterial: 'MATERIA-PRIMA', varLimInf: 0.75, varLimSup: 1.5, varL: 0.1, varM: 0.2, varH: 0.4, dltLimInf: 40, dltLimSup: 75, dltS: 0.25, dltM: 0.15, dltL: 0.1 };
-const base = new Map([['Agrícola|MATERIA-PRIMA', g], ['Outros|MANUFATURADO', { ...g, unidade: 'Outros', tipoMaterial: 'MANUFATURADO', dltS: 0.9 }]]);
-const planners = new Map<string, PlannerProfile>([['A01|MATERIA-PRIMA', { planejador: 'A01', tipoMaterial: 'MATERIA-PRIMA', dltS: 0.5, varH: 0.6 }]]);
+const outros: GroupProfile = { ...g, unidade: 'Outros', tipoMaterial: 'MANUFATURADO', dltS: 0.9 };
+const base = new Map([['Agrícola|MATERIA-PRIMA', g], ['Outros|MANUFATURADO', outros]]);
+const m505: MatrixProfile = { ...g, planejador: '505', dltS: 0.5, varH: 0.6 };
+const matriz = new Map([['Agrícola|MATERIA-PRIMA|505', m505]]);
 
-describe('perfil de buffer em camadas', () => {
-  it('usa unidade × tipo quando não há planejador nem item', () => {
-    expect(resolveProfile('Agrícola', 'MATERIA-PRIMA', 'B02', base, planners)).toEqual({ perfil: g, origem: 'unidade' });
-  });
-  it('o planejador sobrepõe só os campos que preencheu', () => {
-    const r = resolveProfile('Agrícola', 'MATERIA-PRIMA', 'A01', base, planners)!;
+describe('perfil de buffer pela matriz', () => {
+  it('usa a linha do planejador na matriz', () => {
+    const r = resolveProfile('Agrícola', 'MATERIA-PRIMA', '505', base, matriz)!;
     expect(r.origem).toBe('planejador');
-    expect(r.perfil).toMatchObject({ dltS: 0.5, varH: 0.6, dltM: 0.15, varL: 0.1 });
+    expect(r.perfil).toMatchObject({ dltS: 0.5, varH: 0.6, dltM: 0.15 });
   });
-  it('o item sobrepõe o planejador', () => {
-    const r = resolveProfile('Agrícola', 'MATERIA-PRIMA', 'A01', base, planners, { dltS: 0.33, dltLimInf: 30 })!;
+  it('sem linha na matriz, usa o padrão da unidade e depois o de Outros', () => {
+    expect(resolveProfile('Agrícola', 'MATERIA-PRIMA', '550', base, matriz)).toMatchObject({ perfil: { dltS: 0.25 }, origem: 'unidade' });
+    expect(resolveProfile('Rodoviário', 'MANUFATURADO', '', base, matriz)!.perfil.dltS).toBe(0.9);
+    expect(resolveProfile('Rodoviário', 'CONSUMIVEL', '', base, matriz)).toBeNull();
+  });
+  it('o item sobrepõe a matriz campo a campo', () => {
+    const r = resolveProfile('Agrícola', 'MATERIA-PRIMA', '505', base, matriz, { dltS: 0.33 })!;
     expect(r.origem).toBe('item');
-    expect(r.perfil).toMatchObject({ dltS: 0.33, dltLimInf: 30, varH: 0.6, dltM: 0.15 });
+    expect(r.perfil).toMatchObject({ dltS: 0.33, varH: 0.6 });
   });
-  it('cai no perfil Outros da unidade e devolve null sem perfil', () => {
-    expect(resolveProfile('Rodoviário', 'MANUFATURADO', '', base, planners)!.perfil.dltS).toBe(0.9);
-    expect(resolveProfile('Rodoviário', 'CONSUMIVEL', '', base, planners)).toBeNull();
+  it('completa a matriz com o padrão da unidade só nas combinações que faltam', () => {
+    const novas = completaMatriz([m505], [g, outros], [
+      { unidade: 'Agrícola', tipoMaterial: 'MATERIA-PRIMA', planejador: '505' },
+      { unidade: 'Agrícola', tipoMaterial: 'MATERIA-PRIMA', planejador: '550' },
+      { unidade: 'Agrícola', tipoMaterial: 'MATERIA-PRIMA', planejador: '550' },
+      { unidade: 'Tanques', tipoMaterial: 'MANUFATURADO', planejador: '075' },
+      { unidade: 'Tanques', tipoMaterial: 'CONSUMIVEL', planejador: '075' },
+    ]);
+    expect(novas.map((n) => `${n.unidade}|${n.planejador}|${n.dltS}`)).toEqual(['Agrícola|550|0.25', 'Tanques|075|0.9']);
+    expect(sameProfile(novas[0], g)).toBe(true);
   });
   it('valida as faixas', () => {
     expect(validaPerfil({ dltLimInf: 80, dltLimSup: 40 })).toMatch(/DLT/);

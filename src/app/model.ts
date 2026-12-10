@@ -4,7 +4,7 @@
  * Puro: sem DOM e sem banco, para rodar em teste, no navegador e depois num servidor.
  */
 import type { PilotRow } from '../pipeline/run';
-import type { GroupProfile, ItemParams, PlannerProfile, ProfileSource } from '../engine';
+import type { GroupProfile, ItemParams, MatrixProfile, ProfileSource } from '../engine';
 
 export type Zona = 'VERMELHO' | 'AMARELO' | 'VERDE' | 'EXCESSO';
 
@@ -31,8 +31,8 @@ export interface AppRow {
 export interface Grupo { id: string; nome: string; planejadores: string[]; usuarios: string[] }
 
 /** Cadastros da plataforma guardados no banco. */
-export interface Config { base: GroupProfile[]; planejadores: PlannerProfile[]; grupos: Grupo[] }
-export const emptyConfig = (): Config => ({ base: [], planejadores: [], grupos: [] });
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [] });
 
 /** Parâmetros alterados de um item, com quem alterou. */
 export interface ItemEdit extends ItemParams { m: string; by: string; at: string }

@@ -15,19 +15,17 @@ self.onmessage = async (ev: MessageEvent) => {
       const hoje = new Date(msg.hoje + 'T00:00:00Z');
       step('Lendo cadastro e ajustes'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = P.parseAjustes(f.ajustes);
       step('Lendo parâmetros de grupo, DAF e calendário');
-      const grupos = f.grupos ? P.parseGrupos(f.grupos) : []; const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
+      const grupos: ReturnType<typeof P.parseGrupos> = []; const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
       step('Lendo estrutura'); const estrutura = P.parseEstrutura(f.estrutura);
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
       const estoque = P.parseEstoque(f.estoque); const kanban = P.parseKanban(f.kanban); const nips = P.parseNips(f.nips);
       step('Calculando buffers');
       const m = msg.master ?? {};
-      if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer: cadastre os perfis ou inclua parametros_de_grupo.xlsx');
-      const master = { base: m.base ?? [], planejadores: m.planejadores ?? [], itens: new Map<string, any>(m.itens ?? []) };
+      if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer cadastrados. Cadastre-os em Cadastros › Perfis de buffer.');
+      const master = { base: m.base ?? [], matriz: m.matriz ?? [], itens: new Map<string, any>(m.itens ?? []) };
       const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master });
       post({ type: 'done', rows: rows.map(toAppRow) });
-    } else if (msg.type === 'grupos') {
-      post({ type: 'grupos', rows: P.parseGrupos(msg.data) });
     } else if (msg.type === 'xlsx') {
       const rows = msg.rows as AppRow[];
       const dec = new Map((msg.decisions as Decision[]).map((d) => [d.m, d]));

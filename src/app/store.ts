@@ -8,10 +8,10 @@
  *  runs/{dia}                 resumo da rodada (RunMeta), gravado por último
  *  runs/{dia}/chunks/{n}      { rows: AppRow[] }
  *  dec/{dia}/items/{material} Decision
- *  cfg/perfis | cfg/planejadores | cfg/grupos   { rows: [...] }  cadastros (só editores gravam)
+ *  cfg/perfis | cfg/matriz | cfg/grupos   { rows: [...] }  cadastros (só editores gravam)
  *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
  */
-const CFG: Array<keyof Config> = ['base', 'planejadores', 'grupos'];
+const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
 import { chunkRows, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 
@@ -171,7 +171,8 @@ export class MemoryStore implements Store {
     m.set(d.m, d); this.emit(runId);
   }
   async clearDecision(runId: string, material: string) { this.dec.get(runId)?.delete(material); this.emit(runId); }
-  private cfg = emptyConfig();
+  // Testes locais podem injetar cadastros iniciais (window.__DDMRP_SEED__); no artefato os dados vêm do banco.
+  private cfg: Config = { ...emptyConfig(), ...((globalThis as any).__DDMRP_SEED__ ?? {}) };
   private cfgSubs = new Set<(c: Config) => void>();
   private items = new Map<string, ItemEdit>();
   private itemSubs = new Set<(m: Map<string, ItemEdit>) => void>();

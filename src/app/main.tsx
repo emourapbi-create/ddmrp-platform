@@ -125,7 +125,7 @@ function App() {
     onStep('Carregando arquivos');
     const bufs: Record<string, ArrayBuffer> = {};
     for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
-    const master = { base: config.base, planejadores: config.planejadores, itens: [...items.values()].map(({ m, by: _b, at: _a, ...p }) => [m, p]) };
+    const master = { base: config.base, matriz: config.matriz, itens: [...items.values()].map(({ m, by: _b, at: _a, ...p }) => [m, p]) };
     const m = await callWorker({ type: 'run', hoje, files: bufs, master }, Object.values(bufs), onStep);
     return m.rows as AppRow[];
   };
@@ -170,7 +170,6 @@ function App() {
       const hits = await u.search(q);
       return (hits ?? []).map((h: any) => ({ id: h.id, name: h.name || '' }));
     },
-    parseGrupos: async (f) => (await callWorker({ type: 'grupos', data: await f.arrayBuffer() })).rows,
     store: store!, runs, runId, rows, decisions, me, canDecide, canPublish, name, notice, download,
     decide: async (d) => { await store!.setDecision(runId, d); (store as any).dirty = true; },
     undecide: async (m) => { await store!.clearDecision(runId, m); },

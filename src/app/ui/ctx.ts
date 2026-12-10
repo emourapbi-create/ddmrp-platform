@@ -26,5 +26,4 @@ export interface Ctx {
   clearItem: (m: string) => Promise<void>;
   saveConfig: <K extends keyof Config>(k: K, rows: Config[K]) => Promise<void>;
   searchUsers: (q: string) => Promise<Array<{ id: string; name: string }>>;
-  parseGrupos: (f: File) => Promise<Config['base']>;
 }

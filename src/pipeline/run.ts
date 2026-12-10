@@ -4,7 +4,7 @@
 import {
   aduFromDemand, buildItemMaster, calcBuffer, dailyDemand, explosionFactors, horizonDays,
   nipsByItem, resolveDemandParams, stockByItem, applyItemParams, resolveProfile,
-  type MasterData, type PlannerProfile, type ProfileSource,
+  type MasterData, type MatrixProfile, type ProfileSource, matrixKey,
   type AjusteRow, type BomRow, type BufferResult, type CadastroRow, type DafRow, type GroupProfile,
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
 } from '../engine';
@@ -39,7 +39,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
   const itens = buildItemMaster(inp.cadastro, inp.ajustes);
   const baseList = inp.master?.base?.length ? inp.master.base : inp.grupos;
   const grupos = new Map(baseList.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
-  const planners = new Map<string, PlannerProfile>((inp.master?.planejadores ?? []).map((p) => [`${p.planejador}|${p.tipoMaterial}`, p]));
+  const planners = new Map<string, MatrixProfile>((inp.master?.matriz ?? []).map((p) => [matrixKey(p.unidade, p.tipoMaterial, p.planejador), p]));
   const dem = dailyDemand(inp.carteira, explosionFactors(inp.estrutura));
   const est = stockByItem(inp.estoque, inp.kanban);
   const nips = nipsByItem(inp.nips);
