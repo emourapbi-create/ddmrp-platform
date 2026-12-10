@@ -98,7 +98,7 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
         <Multi id="ds" label="Situação" value={st} onChange={(v) => { setSt(v); setPage(0); }}
           options={[['abrir', 'Abrir ordem'], ['corte', 'Potencial de corte'], ['ok', 'Aderente']]} all="Todas" />
       </div>
-      <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença (quantidade × custo), do maior para o menor.</span><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
+      <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença (quantidade × custo), do maior para o menor.</span></div>
       <div class="scroll"><table class="plan fixo">
         <colgroup>
           <col style={{ width: '18%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />

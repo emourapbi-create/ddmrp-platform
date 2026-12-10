@@ -168,6 +168,17 @@ function App() {
     catch (e: any) { setNotice(e?.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar: ' + (e?.message ?? e)); }
   };
 
+  const sap = useMemo(() => {
+    if (!runId || !rows.length) return null;
+    const c = { aprovadas: 0, ajustadas: 0, pendentes: 0, recusadas: 0 };
+    for (const r of rows) {
+      if (!(r.sug > 0)) continue;
+      const d = decisions.get(r.m);
+      if (!d) c.pendentes++; else if (d.st === 'aprovada') c.aprovadas++; else if (d.st === 'ajustada') c.ajustadas++; else c.recusadas++;
+    }
+    return { run: runId, ...c, exportar: () => download('txt'), aviso: notice };
+  }, [runId, rows, decisions, notice]);
+
   const meus = useMemo(() => planejadoresDo(me, config.grupos), [me, config.grupos]);
   const ctx: Ctx = {
     config, items, meus,
@@ -209,7 +220,7 @@ function App() {
       </header>
       <main class="band">
         {connecting && !store ? <p class="empty">Conectando ao banco da aplicação…</p>
-          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} temPerfis={config.base.length > 0} />
+          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} temPerfis={config.base.length > 0} sap={sap} />
           : tab === 'cadastros' ? <Cadastros ctx={ctx} />
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
           : !runId ? (

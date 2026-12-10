@@ -53,7 +53,7 @@ export function Detalhe({ ctx, base, gruposDo, exportar }: { ctx: Ctx; base: App
 
   return (
     <section>
-      <div class="toolbar"><Select id="adim" label="Ver por" value={dim} onChange={(v) => { setDim(v as Dim); remember('a.ddim', v); setPage(0); }} options={DIMS} /><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
+      <div class="toolbar"><Select id="adim" label="Ver por" value={dim} onChange={(v) => { setDim(v as Dim); remember('a.ddim', v); setPage(0); }} options={DIMS} /></div>
       <div class="scroll"><table class="vtab">
         <thead><tr>
           <th>{DIMS.find(([d]) => d === dim)![1]}</th>{th('n', 'Itens')}{th('adu', 'ADU R$/dia')}

@@ -123,8 +123,6 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         )}
         <span class="note" role="status">{busy}</span>
         <span class="grow" />
-        <button type="button" onClick={() => run(() => ctx.download('txt'))}>Baixar carga SAP ({nf0.format((counts.aprovada ?? 0) + (counts.ajustada ?? 0))} ordens)</button>
-        <button type="button" onClick={() => run(() => ctx.download('xlsx'))}>Baixar Excel</button>
       </div>
       {ctx.notice && <p class="note">{ctx.notice}</p>}
 

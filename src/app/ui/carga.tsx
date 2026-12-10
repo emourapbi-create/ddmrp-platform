@@ -11,8 +11,10 @@ export const NEED: Array<[string, string]> = [
 export const OPT: Array<[string, string]> = [['custo', 'custo.xlsx'], ['ops', 'ops.xlsx'], ['ocs', 'ocs.xlsx']];
 
 /** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
-export function Carga({ shared, runs, compute, publish, temPerfis }: {
-  shared: boolean; runs: RunMeta[]; temPerfis: boolean;
+export interface SapResumo { run: string; aprovadas: number; ajustadas: number; pendentes: number; recusadas: number; exportar: () => Promise<void>; aviso?: string }
+
+export function Carga({ shared, runs, compute, publish, temPerfis, sap }: {
+  shared: boolean; runs: RunMeta[]; temPerfis: boolean; sap: SapResumo | null;
   compute: (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => Promise<AppRow[]>;
   publish: (hoje: string, rows: AppRow[], onStep: (s: string) => void) => Promise<void>;
 }) {
@@ -68,8 +70,10 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
   const exists = runs.some((r) => r.id === hoje);
 
   return (
+    <>
     <section class="setup">
       <div class="card">
+        <h3 class="step">1. Importar e confirmar a carga do dia</h3>
         <label class="l" for="ch">Data de referência</label>
         <input type="date" id="ch" value={hoje} onInput={(e) => { setHoje((e.target as HTMLInputElement).value); setRows(null); }} />
         <div class={`drop ${over ? 'on' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
@@ -104,6 +108,32 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
         <p class="note">Perfis de buffer e parâmetros alterados dos itens vêm dos Cadastros da aplicação.</p>
         {!temPerfis && <p class="warn">Os perfis de buffer ainda não estão cadastrados: o cálculo não roda sem eles.</p>}
         <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
+      </div>
+    </section>
+    <ExportaSap sap={sap} />
+    </>
+  );
+}
+
+/** Passo final: exporta para o SAP todas as ordens aprovadas ou ajustadas pelos planejadores na rodada. */
+function ExportaSap({ sap }: { sap: SapResumo | null }) {
+  const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+  if (!sap) return null;
+  const n = sap.aprovadas + sap.ajustadas;
+  const go = async () => { setBusy(true); setMsg(''); try { await sap.exportar(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } };
+  return (
+    <section class="card sapcard">
+      <h3 class="step">2. Exportar a carga para o SAP</h3>
+      <p class="note">Rodada de <b>{fd(sap.run)}</b>. Vão para o arquivo todas as ordens aprovadas ou ajustadas pelos planejadores; pendentes e recusadas ficam de fora.</p>
+      <ul class="mini">
+        <li><span class="dot st-bg-aprovada" />Aprovadas <b>{nf0.format(sap.aprovadas)}</b></li>
+        <li><span class="dot st-bg-ajustada" />Ajustadas <b>{nf0.format(sap.ajustadas)}</b></li>
+        <li><span class="dot st-bg-pendente" />Pendentes <b>{nf0.format(sap.pendentes)}</b></li>
+        <li><span class="dot st-bg-recusada" />Recusadas <b>{nf0.format(sap.recusadas)}</b></li>
+      </ul>
+      <div class="row">
+        <button type="button" class="primary" disabled={busy || !n} onClick={go}>Exportar carga SAP ({nf0.format(n)} {n === 1 ? 'ordem' : 'ordens'})</button>
+        <span class="note" role="status">{msg || sap.aviso || (!n ? 'Nenhuma ordem aprovada ainda nesta rodada.' : '')}</span>
       </div>
     </section>
   );
