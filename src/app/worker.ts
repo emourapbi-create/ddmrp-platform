@@ -17,8 +17,8 @@ self.onmessage = async (ev: MessageEvent) => {
       let custo: Map<string, number> | undefined;
       if (f.custo) { step('Lendo custos'); custo = P.parseCusto(f.custo); delete f.custo; }
       step('Lendo cadastro e ajustes'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = P.parseAjustes(f.ajustes);
-      step('Lendo parâmetros de grupo, DAF e calendário');
-      const grupos: ReturnType<typeof P.parseGrupos> = []; const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
+      step('Lendo calendário');
+      const grupos: ReturnType<typeof P.parseGrupos> = []; const daf: Array<{ material: string; fator: number; inicio: Date; fim: Date }> = ((msg.daf ?? []) as Array<{ m: string; f: number; ini: string; fim: string }>).map((x) => ({ material: x.m, fator: x.f, inicio: new Date(x.ini + 'T00:00:00Z'), fim: new Date(x.fim + 'T00:00:00Z') })); const bloqueados = P.parseCalendario(f.calendario);
       step('Lendo estrutura'); const estrutura = P.parseEstrutura(f.estrutura);
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
@@ -35,6 +35,12 @@ self.onmessage = async (ev: MessageEvent) => {
       }
       const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens });
       post({ type: 'done', rows: rows.map(toAppRow) });
+    } else if (msg.type === 'daf') {
+      // Importação do cadastro de DAF (mesmo layout do daf.xlsx do modelo antigo).
+      const iso = (d: Date) => d.toISOString().slice(0, 10);
+      const rows = P.parseDaf(msg.file).filter((r) => r.material && r.fator > 0)
+        .map((r) => ({ m: r.material, f: Math.round(r.fator * 1e4) / 1e4, ini: iso(r.inicio), fim: iso(r.fim), ...(r.unidade ? { u: r.unidade } : {}), ...(r.obs ? { obs: r.obs } : {}) }));
+      post({ type: 'done', rows });
     } else if (msg.type === 'sheet') {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(msg.rows), msg.sheet ?? 'Dados');

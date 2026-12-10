@@ -139,7 +139,7 @@ function App() {
     const bufs: Record<string, ArrayBuffer> = {};
     for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
     const master = { base: config.base, matriz: config.matriz, itens: [...items.values()].map(({ m, by: _b, at: _a, ...p }) => [m, p]) };
-    const m = await callWorker({ type: 'run', hoje, files: bufs, master }, Object.values(bufs), onStep);
+    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf }, Object.values(bufs), onStep);
     return m.rows as AppRow[];
   };
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
@@ -197,6 +197,7 @@ function App() {
     canEditItem: (r) => canDecide && (canPublish || !config.grupos.length || meus.has(r.pl)),
     saveItem: (e) => store!.setItem(e), clearItem: (m) => store!.clearItem(m),
     saveConfig: (k, rows) => store!.saveConfig(k, rows),
+    lerDaf: async (f) => (await callWorker({ type: 'daf', file: await f.arrayBuffer() })).rows,
     searchUsers: async (q) => {
       const u = caps.current.user;
       if (!u?.search) return [];

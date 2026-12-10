@@ -1,4 +1,4 @@
-import type { AppRow, Config, Decision, ItemEdit, RunMeta } from '../model';
+import type { AppRow, Config, DafCad, Decision, ItemEdit, RunMeta } from '../model';
 import type { Store } from '../store';
 
 /** O que as telas recebem da aplicação. */
@@ -28,6 +28,8 @@ export interface Ctx {
   canEditItem: (r: AppRow) => boolean;
   saveItem: (e: ItemEdit) => Promise<void>;
   clearItem: (m: string) => Promise<void>;
+  /** Lê uma planilha de DAF (layout do daf.xlsx) e devolve as linhas do cadastro. */
+  lerDaf: (f: File) => Promise<DafCad[]>;
   saveConfig: <K extends keyof Config>(k: K, rows: Config[K]) => Promise<void>;
   searchUsers: (q: string) => Promise<Array<{ id: string; name: string }>>;
 }

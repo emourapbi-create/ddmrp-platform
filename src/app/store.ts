@@ -8,11 +8,11 @@
  *  runs/{dia}                 resumo da rodada (RunMeta), gravado por último
  *  runs/{dia}/chunks/{n}      { rows: AppRow[] }
  *  dec/{dia}/items/{material} Decision
- *  cfg/perfis | cfg/matriz | cfg/grupos | cfg/limites   { rows: [...] }  cadastros (só editores gravam)
+ *  cfg/perfis | cfg/matriz | cfg/grupos | cfg/limites | cfg/daf   { rows: [...] }  cadastros (só editores gravam)
  *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
  *  hist/{dia}                 Snapshot: fotografia agregada da rodada (visão histórica)
  */
-const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites'];
+const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
 import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot } from './model';
 

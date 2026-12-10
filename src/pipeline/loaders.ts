@@ -66,7 +66,7 @@ export function parseGrupos(d: ArrayBuffer | Uint8Array): GroupProfile[] {
 export function parseDaf(d: ArrayBuffer | Uint8Array): DafRow[] {
   return readSheet(d).flatMap((r) => {
     const inicio = date(r['DT.INÍCIO']), fim = date(r['DT.FIM']);
-    return inicio && fim ? [{ material: str(r['CÓDIGO']), inicio, fim, fator: num(r['%']) }] : [];
+    return inicio && fim ? [{ material: str(r['CÓDIGO']), inicio, fim, fator: num(r['%']), unidade: str(r.Unidade ?? ''), obs: str(r['descrição'] ?? '') }] : [];
   });
 }
 

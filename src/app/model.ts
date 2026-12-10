@@ -41,8 +41,12 @@ export interface Grupo { id: string; nome: string; planejadores: string[]; usuar
 /** Cadastros da plataforma guardados no banco. */
 /** Limite de cobertura do disparo (dias de consumo) por unidade × ponto de desacoplamento; '' = qualquer. */
 export interface LimiteDias { u: string; t: string; dias: number }
-export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[] }
-export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [] });
+/** Cadastro de DAF: fator de ajuste de demanda por item com vigência (datas AAAA-MM-DD, inclusivas). */
+export interface DafCad { m: string; f: number; ini: string; fim: string; u?: string; obs?: string }
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [] });
+/** Situação de uma linha de DAF na data: vigente, futura ou vencida. */
+export const dafSituacao = (x: DafCad, dia: string): 'vigente' | 'futuro' | 'vencido' => (dia < x.ini ? 'futuro' : dia > x.fim ? 'vencido' : 'vigente');
 
 /** Limite que vale para o item: unidade × desacoplamento › desacoplamento › unidade › padrão cadastrado › 180. */
 export function limiteDias(lims: LimiteDias[] | undefined, u: string, t: string): number {
@@ -84,7 +88,7 @@ export function toAppRow(r: PilotRow): AppRow {
   const it = r.item;
   return {
     m: r.material ?? it.material, d: it.descricao, u: it.unidade, t: it.tipoMaterial, fam: it.familia, umb: it.umb,
-    dlt: r2(r.dlt ?? 0), adu: r2(r.aduAjustado ?? 0), daf: r2(r.daf), hml: r.hml ?? '', lms: r.lms ?? '',
+    dlt: r2(r.dlt ?? 0), adu: r2(r.aduAjustado ?? 0), daf: Math.round(r.daf * 1e4) / 1e4, hml: r.hml ?? '', lms: r.lms ?? '',
     tor: r2(r.tor ?? 0), toy: r2(r.toy ?? 0), tog: r2(r.tog ?? 0),
     est: r2(r.estoque), ab: r2(r.nips), fl: r2(r.fluxoLiquido ?? r.estoque + r.nips), pr: r2(r.prioridade ?? 0) , z: (r.zona ?? '') as Zona | '',
     sug: r.erro ? 0 : Math.max(0, r.nipSugerida ?? 0), de: r.dataEntrega,

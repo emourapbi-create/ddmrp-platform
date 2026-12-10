@@ -56,6 +56,7 @@ export function Multi({ id, label, value, onChange, options, all = 'Todos' }: {
 }
 
 export const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+export const nf3 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 export const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 export const pct = (x: number) => `${nf0.format(x * 100)}%`;
 export const fd = (k: string) => (k ? `${k.slice(8, 10)}/${k.slice(5, 7)}/${k.slice(0, 4)}` : '');

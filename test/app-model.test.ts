@@ -165,3 +165,14 @@ describe('limite de cobertura por categoria', () => {
     expect(limiteDias([], 'Aut', 'PA')).toBe(180);
   });
 });
+
+import { dafSituacao } from '../src/app/model';
+describe('cadastro de DAF', () => {
+  it('vigência inclusiva nas duas pontas', () => {
+    const x = { m: '1', f: 1.15, ini: '2026-08-12', fim: '2026-12-31' };
+    expect(dafSituacao(x, '2026-08-12')).toBe('vigente');
+    expect(dafSituacao(x, '2026-12-31')).toBe('vigente');
+    expect(dafSituacao(x, '2026-08-11')).toBe('futuro');
+    expect(dafSituacao(x, '2027-01-01')).toBe('vencido');
+  });
+});

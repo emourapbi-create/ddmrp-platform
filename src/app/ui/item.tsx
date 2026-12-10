@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { ajustaLote, diasCobertura, disparoLongo, validaDecisao, type AppRow, type Decision, type ItemEdit, type Status } from '../model';
 import { validaPerfil, type FactorProfile, type ItemParams } from '../../engine';
 import { PCOLS } from './cadastros';
-import { BufferBar, cod, StatusTag, ZoneTag, fd, fdt, nf, nf0, pct, situacao } from './parts';
+import { BufferBar, cod, StatusTag, ZoneTag, fd, fdt, nf, nf0, nf3, pct, situacao } from './parts';
 import type { Ctx } from './ctx';
 
 /** Ficha do item: buffer, demanda do horizonte, parâmetros e a decisão sobre a ordem sugerida. */
@@ -57,7 +57,7 @@ export function ItemDrawer({ r, ctx, onClose }: { r: AppRow; ctx: Ctx; onClose: 
           <h3>Parâmetros e posição</h3>
           <dl class="facts">
             <div><dt>ADU ajustado</dt><dd>{nf.format(r.adu)} {r.umb}/dia</dd></div>
-            <div><dt>DAF</dt><dd>{nf.format(r.daf)}</dd></div>
+            <div><dt>DAF</dt><dd>{nf3.format(r.daf)}</dd></div>
             <div><dt>DLT</dt><dd>{nf.format(r.dlt)} dias</dd></div>
             <div><dt>Janela do ADU</dt><dd>{r.dd} dias {r.td === 'UTIL' ? 'úteis' : 'corridos'}</dd></div>
             <div><dt>Variabilidade</dt><dd>{r.hml || '·'}</dd></div>
@@ -243,7 +243,7 @@ function ParamsForm({ r, ctx }: { r: AppRow; ctx: Ctx }) {
         <div>
           <p class="note">Campo vazio usa o valor do SAP e dos ajustes; nas faixas, o do planejador ou da unidade. O número cinza é o valor usado na rodada aberta.</p>
           <div class="pgrid">
-            {NUMS.map(([k, f]) => <div><label class="l" for={`ip-${k}`}>{LBL[k]}</label><input id={`ip-${k}`} inputMode="decimal" disabled={!can} placeholder={nf.format(f(r) ?? 0)} value={v[k]} onInput={set(k)} /></div>)}
+            {NUMS.map(([k, f]) => <div><label class="l" for={`ip-${k}`}>{LBL[k]}</label><input id={`ip-${k}`} inputMode="decimal" disabled={!can} placeholder={(k === 'daf' ? nf3 : nf).format(f(r) ?? 0)} value={v[k]} onInput={set(k)} /></div>)}
             <div><label class="l" for="ip-td">Tipo de dia</label>
               <select id="ip-td" disabled={!can} value={v.tipoDia} onChange={set('tipoDia')}>
                 <option value="">{`herda (${r.td === 'UTIL' ? 'úteis' : 'corridos'})`}</option><option value="UTIL">Úteis</option><option value="CORRIDO">Corridos</option>
