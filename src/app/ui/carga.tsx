@@ -7,6 +7,8 @@ export const NEED: Array<[string, string]> = [
   ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'], ['ajustes', 'ajustes.xlsx'],
   ['daf', 'daf.xlsx'], ['calendario', 'calendario.xlsx'],
 ];
+/** Opcionais: sem eles o cálculo roda, mas as análises em valor ficam zeradas. */
+export const OPT: Array<[string, string]> = [['custo', 'custo.xlsx']];
 
 /** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
 export function Carga({ shared, runs, compute, publish, temPerfis }: {
@@ -26,7 +28,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
     for (const f of list) {
       const n = f.name.toLowerCase();
       if (n.startsWith('~$')) continue;
-      for (const [k, label] of NEED) if (n === label) p[k] = f;
+      for (const [k, label] of [...NEED, ...OPT]) if (n === label) p[k] = f;
     }
     setPicked(p); setRows(null);
   };
@@ -96,6 +98,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
         <label class="l">Arquivos da pasta do dia</label>
         <ul class="files">
           {need.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label}</li>)}
+          {OPT.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label} <span class="note">(opcional, para as análises em valor)</span></li>)}
         </ul>
         <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
         <p class="note">Perfis de buffer e parâmetros alterados dos itens vêm dos Cadastros da aplicação.</p>

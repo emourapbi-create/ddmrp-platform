@@ -105,3 +105,23 @@ export function parseNips(d: ArrayBuffer | Uint8Array): NipRow[] {
   requireCols(rows, 'nips', ['Material', 'Qtd.plan.']);
   return rows.map((r) => ({ material: str(r.Material), qtd: num(r['Qtd.plan.']) }));
 }
+
+/**
+ * Custo unitário por material (custo.XLSX do SAP). "Preço Unitário" já vem por unidade de medida básica
+ * (preço médio móvel ou standard, conforme o controle de preços, dividido pela unidade de preço "por").
+ * Quando o material aparece mais de uma vez, fica o maior preço (caso raro: 5 em 341 mil em 09/12/2026).
+ */
+export function parseCusto(d: ArrayBuffer | Uint8Array): Map<string, number> {
+  // Arquivo grande (≈340 mil linhas): lê enxuto, em listas, só as duas colunas usadas.
+  const wb = XLSX.read(d, { dense: true, cellText: false, cellNF: false, cellStyles: false, cellHTML: false });
+  const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+  const h = (rows[0] ?? []).map((x) => str(x));
+  const im = h.indexOf('Material'), ip = h.indexOf('Preço Unitário');
+  if (im < 0 || ip < 0) throw new Error('custo: colunas não encontradas: Material, Preço Unitário');
+  const out = new Map<string, number>();
+  for (let i = 1; i < rows.length; i++) {
+    const m = str(rows[i][im]), p = num(rows[i][ip]);
+    if (m && Number.isFinite(p) && p > (out.get(m) ?? -1)) out.set(m, p);
+  }
+  return out;
+}

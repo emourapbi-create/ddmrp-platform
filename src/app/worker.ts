@@ -13,6 +13,9 @@ self.onmessage = async (ev: MessageEvent) => {
       const f = msg.files as Record<string, ArrayBuffer>;
       const step = (s: string) => post({ type: 'progress', text: s });
       const hoje = new Date(msg.hoje + 'T00:00:00Z');
+      // O custo é o arquivo maior: lido primeiro, para liberar memória antes dos demais.
+      let custo: Map<string, number> | undefined;
+      if (f.custo) { step('Lendo custos'); custo = P.parseCusto(f.custo); delete f.custo; }
       step('Lendo cadastro e ajustes'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = P.parseAjustes(f.ajustes);
       step('Lendo parâmetros de grupo, DAF e calendário');
       const grupos: ReturnType<typeof P.parseGrupos> = []; const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
@@ -24,8 +27,13 @@ self.onmessage = async (ev: MessageEvent) => {
       const m = msg.master ?? {};
       if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer cadastrados. Cadastre-os em Cadastros › Perfis de buffer.');
       const master = { base: m.base ?? [], matriz: m.matriz ?? [], itens: new Map<string, any>(m.itens ?? []) };
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master });
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo });
       post({ type: 'done', rows: rows.map(toAppRow) });
+    } else if (msg.type === 'sheet') {
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(msg.rows), msg.sheet ?? 'Dados');
+      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+      post({ type: 'file', name: msg.name, data: buf }, [buf]);
     } else if (msg.type === 'xlsx') {
       const rows = msg.rows as AppRow[];
       const dec = new Map((msg.decisions as Decision[]).map((d) => [d.m, d]));
@@ -36,7 +44,7 @@ self.onmessage = async (ev: MessageEvent) => {
           Material: r.m, Descrição: r.d, Unidade: r.u, Planejador: r.pl, 'Origem do perfil': r.po, 'Alterado no cadastro': r.alt.join(', '), Tipo: r.t, Família: r.fam, UMB: r.umb,
           DLT: r.dlt, 'Dias demanda': r.dd, 'Tipo de dia': r.td, 'ADU ajustado': r.adu, DAF: r.daf, HML: r.hml, LMS: r.lms,
           TOR: r.tor, TOY: r.toy, TOG: r.tog, Estoque: r.est, NIPs: r.ab, 'Fluxo líquido': r.fl,
-          'Prioridade %': Math.round(r.pr * 1000) / 10, Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '',
+          'Prioridade %': Math.round(r.pr * 1000) / 10, 'Custo unitário': r.pu || '', Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '',
           Decisão: d?.st ?? (r.sug > 0 ? 'pendente' : ''), 'Qtd decidida': d && d.st !== 'recusada' ? d.q : '',
           'Entrega decidida': d && d.st !== 'recusada' ? d.de : '', Motivo: d?.mot ?? '', 'Decidido por': d ? names[d.by] ?? '' : '',
           'Decidido em': d?.at ?? '', Erro: r.err,

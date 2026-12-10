@@ -25,6 +25,8 @@ export interface AppRow {
   lt: number[];
   /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H); taxa de variabilidade. */
   pf: number[]; tx: number;
+  /** Custo unitário (R$ por UMB); 0 = sem custo. */
+  pu: number;
 }
 
 /** Grupo de planejamento: reúne planejadores MRP do SAP e os usuários que trabalham com eles. */
@@ -77,7 +79,7 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0),
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), pu: r.preco ?? 0,
   };
 }
 
@@ -150,4 +152,47 @@ export function chunkRows(rows: AppRow[], maxBytes = 200_000): AppRow[][] {
 function pfOf(r: PilotRow): number[] {
   const g = r.perfil;
   return g ? [g.dltLimInf, g.dltLimSup, g.dltS, g.dltM, g.dltL, g.varLimInf, g.varLimSup, g.varL, g.varM, g.varH] : [];
+}
+
+/* ---------------- análise de impacto em valor ---------------- */
+
+/** Somatório em valor (R$) de um conjunto de itens. Dias = valor ÷ ADU em valor do mesmo conjunto. */
+export interface Valor {
+  n: number; semCusto: number;
+  adu: number;                 // consumo de referência, R$/dia
+  r: number; y: number; g: number; tog: number;
+  est: number; fl: number;
+  alvo: number;                // estoque médio alvo = vermelho + verde/2
+  ordens: number; nOrdens: number;
+}
+export const valorZero = (): Valor => ({ n: 0, semCusto: 0, adu: 0, r: 0, y: 0, g: 0, tog: 0, est: 0, fl: 0, alvo: 0, ordens: 0, nOrdens: 0 });
+
+/** Valor do item: cada camada × custo unitário (item a item, para depois somar nos grupos). */
+export function valorItem(r: AppRow): Valor {
+  const p = r.pu > 0 ? r.pu : 0;
+  const red = r.tor * p, yel = (r.toy - r.tor) * p, grn = (r.tog - r.toy) * p;
+  return {
+    n: 1, semCusto: p > 0 ? 0 : 1, adu: r.adu * p, r: red, y: yel, g: grn, tog: r.tog * p,
+    est: r.est * p, fl: r.fl * p, alvo: red + grn / 2, ordens: r.sug > 0 ? r.sug * p : 0, nOrdens: r.sug > 0 ? 1 : 0,
+  };
+}
+
+export function somaValor(a: Valor, b: Valor): Valor {
+  const o = { ...a };
+  for (const k of Object.keys(o) as Array<keyof Valor>) o[k] += b[k];
+  return o;
+}
+
+/** Dias de consumo que um valor representa, pela ADU em valor do conjunto. */
+export const diasDe = (valor: number, aduValor: number) => (aduValor > 0 ? valor / aduValor : null);
+
+/** Soma os itens por chave. Um item pode cair em mais de um grupo (ex.: planejador em dois grupos de planejamento). */
+export function agrupaValor(rows: AppRow[], keys: (r: AppRow) => string[]): Map<string, Valor> {
+  const out = new Map<string, Valor>();
+  for (const r of rows) {
+    if (r.err) continue;
+    const v = valorItem(r);
+    for (const k of keys(r)) out.set(k, somaValor(out.get(k) ?? valorZero(), v));
+  }
+  return out;
 }

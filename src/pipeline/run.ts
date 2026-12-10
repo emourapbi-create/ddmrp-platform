@@ -15,6 +15,8 @@ export interface PilotInputs {
   estrutura: BomRow[]; carteira: OrderLine[]; estoque: StockRow[]; kanban: Map<string, number>; nips: NipRow[];
   /** Opcional: ADU fixado por item (ex.: para conferência com outro modelo). */
   aduOverride?: Map<string, { adu: number; desvio: number }>;
+  /** Custo unitário por material (custo.XLSX), para as análises em valor. */
+  custo?: Map<string, number>;
   /** Cadastro da plataforma: perfis base, por planejador e parâmetros alterados por item. */
   master?: MasterData;
 }
@@ -32,6 +34,8 @@ export interface PilotRow extends BufferResult {
   perfil?: import('../engine').GroupProfile;
   /** Campos do item alterados no cadastro da plataforma. */
   alterados: string[];
+  /** Custo unitário (por UMB); 0 se o item não tem custo. */
+  preco: number;
   erro?: string;
 }
 
@@ -66,7 +70,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const dataEntrega = horizontes.get(ek)!.at(-1)!;
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
-    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados };
+    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0 };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,

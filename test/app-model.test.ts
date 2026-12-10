@@ -4,7 +4,7 @@ import { ajustaLote, alertaEstoque, cargaAprovadas, chunkRows, docId, kpis, vali
 const row = (o: Partial<AppRow>): AppRow => ({
   m: 'M1', d: 'Item', u: 'Agrícola', t: 'MATERIA-PRIMA', fam: '', umb: 'KG', dlt: 10, adu: 5, daf: 1, hml: 'M', lms: 'S',
   tor: 50, toy: 100, tog: 150, est: 60, ab: 0, fl: 60, pr: 0.4, z: 'AMARELO', sug: 90, de: '2026-12-20',
-  moq: 0, lm: 0, cd: 0, dd: 30, td: 'CORRIDO', dm: [], err: '', pl: '', po: 'unidade', alt: [], lt: [], pf: [], tx: 0, ...o,
+  moq: 0, lm: 0, cd: 0, dd: 30, td: 'CORRIDO', dm: [], err: '', pl: '', po: 'unidade', alt: [], lt: [], pf: [], tx: 0, pu: 0, ...o,
 });
 const dec = (o: Partial<Decision>): Decision => ({ m: 'M1', st: 'aprovada', q: 90, de: '2026-12-20', sug: 90, mot: '', by: 'u1', at: '', ...o });
 
@@ -51,5 +51,26 @@ describe('gravação', () => {
     for (const c of ch) expect(JSON.stringify(c).length).toBeLessThan(100_000);
     expect(kpis(rows)).toMatchObject({ VERMELHO: 1500, VERDE: 1500, ordens: 1500, qtdOrdens: 15000 });
     expect(docId('ABC/1 2')).toBe('ABC_1_2');
+  });
+});
+
+import { agrupaValor, diasDe, valorItem } from '../src/app/model';
+describe('análise em valor', () => {
+  it('valoriza as camadas item a item e calcula os dias pela ADU em valor do grupo', () => {
+    // TOR 50, TOY 100, TOG 150, ADU 5/dia, custo 2 → vermelho 100, amarelo 100, verde 100, ADU 10/dia
+    const v = valorItem(row({ pu: 2, est: 60, sug: 90 }));
+    expect(v).toMatchObject({ r: 100, y: 100, g: 100, tog: 300, adu: 10, est: 120, alvo: 150, ordens: 180, nOrdens: 1, semCusto: 0 });
+    expect(diasDe(v.tog, v.adu)).toBe(30);
+    const g = agrupaValor([
+      row({ m: 'A', pu: 2, u: 'Construção' }),
+      row({ m: 'B', pu: 10, adu: 1, tor: 5, toy: 10, tog: 20, u: 'Construção' }),
+      row({ m: 'C', pu: 0, u: 'Agrícola' }),
+    ], (r) => [r.u]);
+    const c = g.get('Construção')!;
+    expect(c.tog).toBe(300 + 200);
+    expect(c.adu).toBe(10 + 10);
+    expect(diasDe(c.tog, c.adu)).toBe(25); // não é a média dos dias dos itens (30 e 20), é valor ÷ consumo em valor
+    expect(g.get('Agrícola')).toMatchObject({ n: 1, semCusto: 1, tog: 0 });
+    expect(diasDe(0, 0)).toBeNull();
   });
 });
