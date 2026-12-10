@@ -114,15 +114,20 @@ export function parseNips(d: ArrayBuffer | Uint8Array): NipRow[] {
  * Quando o material aparece mais de uma vez, fica o maior preço (caso raro: 5 em 341 mil em 09/12/2026).
  */
 export function parseCusto(d: ArrayBuffer | Uint8Array): Map<string, number> {
-  // Arquivo grande (≈340 mil linhas): lê enxuto, em listas, só as duas colunas usadas.
+  // Arquivo grande (≈340 mil linhas): lê enxuto, em listas, só as colunas usadas.
+  // Custo da análise = custo standard ("Prç.standard" ÷ "por", por UMB) — decisão do Eduardo (10/12).
+  // Sem standard (0 ou vazio), usa o "Preço Unitário" do relatório.
   const wb = XLSX.read(d, { dense: true, cellText: false, cellNF: false, cellStyles: false, cellHTML: false });
   const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
   const h = (rows[0] ?? []).map((x) => str(x));
-  const im = h.indexOf('Material'), ip = h.indexOf('Preço Unitário');
-  if (im < 0 || ip < 0) throw new Error('custo: colunas não encontradas: Material, Preço Unitário');
+  const im = h.indexOf('Material'), is = h.indexOf('Prç.standard'), ipor = h.indexOf('por'), ip = h.indexOf('Preço Unitário');
+  if (im < 0 || (is < 0 && ip < 0)) throw new Error('custo: colunas não encontradas: Material, Prç.standard');
   const out = new Map<string, number>();
   for (let i = 1; i < rows.length; i++) {
-    const m = str(rows[i][im]), p = num(rows[i][ip]);
+    const m = str(rows[i][im]);
+    const por = ipor >= 0 ? num(rows[i][ipor]) : 1;
+    const std = is >= 0 ? num(rows[i][is]) / (por > 0 ? por : 1) : 0;
+    const p = std > 0 ? std : ip >= 0 ? num(rows[i][ip]) : 0;
     if (m && Number.isFinite(p) && p > (out.get(m) ?? -1)) out.set(m, p);
   }
   return out;
