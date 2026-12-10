@@ -26,7 +26,7 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 - `scripts/from-sap.ts` roda isso nos XLSX do SAP e compara com o modelo antigo.
 
 ## Posição (piloto)
-- Estoque = Utilização livre + Controle de qualidade, só linhas com depósito.
+- Estoque = Utilização livre + Controle de qualidade, só linhas com depósito, menos a quantidade em kanban do Lift (kanban lift.xlsx), mínimo zero.
 - Ordens abertas = apenas NIPs (nips.XLSX). OPs e OCs ficam fora por ora.
 - Demanda qualificada = carteira (própria + explodida) em atraso + do dia.
 

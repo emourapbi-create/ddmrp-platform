@@ -70,10 +70,13 @@ console.log(`ADU modo compatível (N+1 dias / N) igual ao antigo: ${pct(okCompat
 console.log(`ADU total limpo/antigo = ${(somaNovo / somaAntigo).toFixed(3)}`);
 
 // Posição: estoque, NIPs e demanda qualificada
+const kanban = new Map<string, number>();
+for (const r of sheet('0.Relatorios SAP/kanban lift.xlsx'))
+  if (r.Material != null) kanban.set(String(r.Material), (kanban.get(String(r.Material)) ?? 0) + num(r['Qtd.Kanban']));
 const estoque = stockByItem(sheet('0.Relatorios SAP/estoque.XLSX').map((r) => ({
   material: String(r.Material), deposito: r['Depósito'] ? String(r['Depósito']) : null,
   livre: num(r['Utilização livre']), qualidade: num(r['Controle qualidade']),
-})));
+})), kanban);
 const nips = nipsByItem(sheet('0.Relatorios SAP/nips.XLSX').map((r) => ({ material: String(r.Material), qtd: num(r['Qtd.plan.']) })));
 let okE = 0, okN2 = 0, okFl = 0;
 for (const r of params) {
