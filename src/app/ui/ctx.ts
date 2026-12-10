@@ -1,4 +1,4 @@
-import type { AppRow, Decision, RunMeta } from '../model';
+import type { AppRow, Config, Decision, ItemEdit, RunMeta } from '../model';
 import type { Store } from '../store';
 
 /** O que as telas recebem da aplicação. */
@@ -17,4 +17,14 @@ export interface Ctx {
   open: (m: string) => void;
   download: (kind: 'txt' | 'xlsx') => Promise<void>;
   notice: string;
+  config: Config;
+  items: Map<string, ItemEdit>;
+  /** Planejadores MRP dos grupos do usuário (vazio = sem grupo). */
+  meus: Set<string>;
+  canEditItem: (r: AppRow) => boolean;
+  saveItem: (e: ItemEdit) => Promise<void>;
+  clearItem: (m: string) => Promise<void>;
+  saveConfig: <K extends keyof Config>(k: K, rows: Config[K]) => Promise<void>;
+  searchUsers: (q: string) => Promise<Array<{ id: string; name: string }>>;
+  parseGrupos: (f: File) => Promise<Config['base']>;
 }

@@ -3,7 +3,8 @@
  */
 import {
   aduFromDemand, buildItemMaster, calcBuffer, dailyDemand, explosionFactors, horizonDays,
-  nipsByItem, resolveDemandParams, stockByItem,
+  nipsByItem, resolveDemandParams, stockByItem, applyItemParams, resolveProfile,
+  type MasterData, type PlannerProfile, type ProfileSource,
   type AjusteRow, type BomRow, type BufferResult, type CadastroRow, type DafRow, type GroupProfile,
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
 } from '../engine';
@@ -14,6 +15,8 @@ export interface PilotInputs {
   estrutura: BomRow[]; carteira: OrderLine[]; estoque: StockRow[]; kanban: Map<string, number>; nips: NipRow[];
   /** Opcional: ADU fixado por item (ex.: para conferência com outro modelo). */
   aduOverride?: Map<string, { adu: number; desvio: number }>;
+  /** Cadastro da plataforma: perfis base, por planejador e parâmetros alterados por item. */
+  master?: MasterData;
 }
 
 export interface PilotRow extends BufferResult {
@@ -23,12 +26,20 @@ export interface PilotRow extends BufferResult {
   dataEntrega: string;
   /** Demanda diária (carteira + explosão) nos dias do horizonte do ADU, só dias com demanda. */
   serie: Array<[string, number]>;
+  /** De qual camada veio o perfil de buffer do item. */
+  perfilOrigem?: ProfileSource;
+  /** Perfil de buffer efetivo usado no cálculo. */
+  perfil?: import('../engine').GroupProfile;
+  /** Campos do item alterados no cadastro da plataforma. */
+  alterados: string[];
   erro?: string;
 }
 
 export function runPilot(inp: PilotInputs): PilotRow[] {
   const itens = buildItemMaster(inp.cadastro, inp.ajustes);
-  const grupos = new Map(inp.grupos.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
+  const baseList = inp.master?.base?.length ? inp.master.base : inp.grupos;
+  const grupos = new Map(baseList.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
+  const planners = new Map<string, PlannerProfile>((inp.master?.planejadores ?? []).map((p) => [`${p.planejador}|${p.tipoMaterial}`, p]));
   const dem = dailyDemand(inp.carteira, explosionFactors(inp.estrutura));
   const est = stockByItem(inp.estoque, inp.kanban);
   const nips = nipsByItem(inp.nips);
@@ -36,8 +47,12 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
   const horizontes = new Map<string, string[]>();
 
   const out: PilotRow[] = [];
-  for (const it of itens) {
-    const p = resolveDemandParams(it.material, it.tipoMaterial, inp.hoje, cadastroParams, inp.daf);
+  for (const it0 of itens) {
+    const ip = inp.master?.itens?.get(it0.material);
+    const it = applyItemParams(it0, ip);
+    const alterados = ip ? Object.keys(ip).filter((k) => k !== 'perfil' || Object.keys(ip.perfil ?? {}).length) : [];
+    const p0 = resolveDemandParams(it.material, it.tipoMaterial, inp.hoje, cadastroParams, inp.daf);
+    const p = applyItemParams(p0, ip && { diasDemanda: ip.diasDemanda, tipoDia: ip.tipoDia, daf: ip.daf });
     const hk = `${p.diasDemanda}|${p.tipoDia}`;
     if (!horizontes.has(hk)) horizontes.set(hk, horizonDays(inp.hoje, p.diasDemanda, inp.bloqueados, p.tipoDia));
     const byDay = dem.get(it.material);
@@ -49,8 +64,9 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const ek = `${dltDias}|${p.tipoDia}|e`;
     if (!horizontes.has(ek)) horizontes.set(ek, horizonDays(inp.hoje, Math.max(1, Math.floor(dltDias)), inp.bloqueados, p.tipoDia));
     const dataEntrega = horizontes.get(ek)!.at(-1)!;
-    const g = grupos.get(`${it.unidade}|${it.tipoMaterial}`) ?? grupos.get(`Outros|${it.tipoMaterial}`);
-    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie };
+    const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
+    const g = rp?.perfil;
+    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,

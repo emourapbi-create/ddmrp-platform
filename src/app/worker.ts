@@ -15,14 +15,19 @@ self.onmessage = async (ev: MessageEvent) => {
       const hoje = new Date(msg.hoje + 'T00:00:00Z');
       step('Lendo cadastro e ajustes'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = P.parseAjustes(f.ajustes);
       step('Lendo parâmetros de grupo, DAF e calendário');
-      const grupos = P.parseGrupos(f.grupos); const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
+      const grupos = f.grupos ? P.parseGrupos(f.grupos) : []; const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
       step('Lendo estrutura'); const estrutura = P.parseEstrutura(f.estrutura);
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
       const estoque = P.parseEstoque(f.estoque); const kanban = P.parseKanban(f.kanban); const nips = P.parseNips(f.nips);
       step('Calculando buffers');
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips });
+      const m = msg.master ?? {};
+      if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer: cadastre os perfis ou inclua parametros_de_grupo.xlsx');
+      const master = { base: m.base ?? [], planejadores: m.planejadores ?? [], itens: new Map<string, any>(m.itens ?? []) };
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master });
       post({ type: 'done', rows: rows.map(toAppRow) });
+    } else if (msg.type === 'grupos') {
+      post({ type: 'grupos', rows: P.parseGrupos(msg.data) });
     } else if (msg.type === 'xlsx') {
       const rows = msg.rows as AppRow[];
       const dec = new Map((msg.decisions as Decision[]).map((d) => [d.m, d]));
@@ -30,7 +35,7 @@ self.onmessage = async (ev: MessageEvent) => {
       const out = rows.map((r) => {
         const d = dec.get(r.m);
         return {
-          Material: r.m, Descrição: r.d, Unidade: r.u, Tipo: r.t, Família: r.fam, UMB: r.umb,
+          Material: r.m, Descrição: r.d, Unidade: r.u, Planejador: r.pl, 'Origem do perfil': r.po, 'Alterado no cadastro': r.alt.join(', '), Tipo: r.t, Família: r.fam, UMB: r.umb,
           DLT: r.dlt, 'Dias demanda': r.dd, 'Tipo de dia': r.td, 'ADU ajustado': r.adu, DAF: r.daf, HML: r.hml, LMS: r.lms,
           TOR: r.tor, TOY: r.toy, TOG: r.tog, Estoque: r.est, NIPs: r.ab, 'Fluxo líquido': r.fl,
           'Prioridade %': Math.round(r.pr * 1000) / 10, Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '',

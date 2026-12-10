@@ -26,11 +26,20 @@ function requireCols(rows: Row[], file: string, cols: string[]) {
 export function parseCadastro(d: ArrayBuffer | Uint8Array): CadastroRow[] {
   const rows = readSheet(d);
   requireCols(rows, 'cadastro', ['Material', 'TMat', 'TipSupr.', 'TEM', 'PEP', 'TamMínLote', 'ValArredond.', 'Denominação']);
+  const plan = planejadorCol(rows[0]);
   return rows.map((r) => ({
+    planejador: plan ? str(r[plan]) : '',
     material: str(r.Material), descricao: str(r['Texto breve de material']), unidade: str(r['Denominação']),
     familia: str(r['Família']), tmat: str(r.TMat), tipSupr: str(r['TipSupr.']), umb: str(r.UMB),
     tem: num(r.TEM), pep: num(r.PEP), moq: num(r['TamMínLote']), loteMultiplo: num(r['ValArredond.']),
   }));
+}
+
+/** Coluna do planejador MRP no cadastro do SAP (o nome varia conforme o layout da transação). */
+export function planejadorCol(row: Row): string | undefined {
+  const keys = Object.keys(row);
+  return keys.find((k) => /planejador\s*mrp|planej\.?\s*mrp|plnj\.?\s*mrp|^pl\.?\s*mrp$|^mrp\s*controller$|^dispo$/i.test(k.trim()))
+    ?? keys.find((k) => /planejador/i.test(k));
 }
 
 export function parseAjustes(d: ArrayBuffer | Uint8Array): AjusteRow[] {

@@ -4,6 +4,7 @@
  * Puro: sem DOM e sem banco, para rodar em teste, no navegador e depois num servidor.
  */
 import type { PilotRow } from '../pipeline/run';
+import type { GroupProfile, ItemParams, PlannerProfile, ProfileSource } from '../engine';
 
 export type Zona = 'VERMELHO' | 'AMARELO' | 'VERDE' | 'EXCESSO';
 
@@ -18,6 +19,27 @@ export interface AppRow {
   /** Demanda no horizonte do ADU: [dia AAAA-MM-DD, qtd], só dias com demanda. */
   dm: Array<[string, number]>;
   err: string;
+  /** Planejador MRP do SAP, origem do perfil, campos alterados no cadastro. */
+  pl: string; po: ProfileSource | ''; alt: string[];
+  /** Componentes do DLT: LT fab, nest, terc, ciclo DDMRP, TEM, PEP, LT PMP. */
+  lt: number[];
+  /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H); taxa de variabilidade. */
+  pf: number[]; tx: number;
+}
+
+/** Grupo de planejamento: reúne planejadores MRP do SAP e os usuários que trabalham com eles. */
+export interface Grupo { id: string; nome: string; planejadores: string[]; usuarios: string[] }
+
+/** Cadastros da plataforma guardados no banco. */
+export interface Config { base: GroupProfile[]; planejadores: PlannerProfile[]; grupos: Grupo[] }
+export const emptyConfig = (): Config => ({ base: [], planejadores: [], grupos: [] });
+
+/** Parâmetros alterados de um item, com quem alterou. */
+export interface ItemEdit extends ItemParams { m: string; by: string; at: string }
+
+/** Planejadores MRP de um usuário: união dos grupos em que ele está. */
+export function planejadoresDo(user: string, grupos: Grupo[]): Set<string> {
+  return new Set(grupos.filter((g) => g.usuarios.includes(user)).flatMap((g) => g.planejadores));
 }
 
 export type Status = 'aprovada' | 'ajustada' | 'recusada';
@@ -53,6 +75,9 @@ export function toAppRow(r: PilotRow): AppRow {
     moq: it.moq, lm: it.loteMultiplo, cd: it.cicloDesejado, dd: r.diasDemanda, td: r.tipoDia,
     dm: (r.serie ?? []).map(([k, q]) => [k, r2(q)] as [string, number]),
     err: r.erro ?? '',
+    pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
+    lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0),
   };
 }
 
@@ -120,4 +145,9 @@ export function chunkRows(rows: AppRow[], maxBytes = 200_000): AppRow[][] {
   }
   if (cur.length) out.push(cur);
   return out;
+}
+
+function pfOf(r: PilotRow): number[] {
+  const g = r.perfil;
+  return g ? [g.dltLimInf, g.dltLimSup, g.dltS, g.dltM, g.dltL, g.varLimInf, g.varLimSup, g.varL, g.varM, g.varH] : [];
 }

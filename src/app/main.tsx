@@ -1,17 +1,18 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { cargaAprovadas, kpis, type AppRow, type Decision, type RunMeta } from './model';
+import { cargaAprovadas, emptyConfig, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 import { DbStore, MemoryStore, type Store } from './store';
 import type { Ctx } from './ui/ctx';
 import { Carga } from './ui/carga';
+import { Cadastros } from './ui/cadastros';
 import { ItemDrawer } from './ui/item';
 import { fd, nf0 } from './ui/parts';
 import { Execucao, Historico, Planejamento } from './ui/views';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'planejamento' | 'execucao' | 'carga' | 'historico';
-const TABS: Array<[Tab, string]> = [['planejamento', 'Planejamento'], ['execucao', 'Execução'], ['historico', 'Histórico'], ['carga', 'Carga do dia']];
+type Tab = 'planejamento' | 'execucao' | 'carga' | 'historico' | 'cadastros';
+const TABS: Array<[Tab, string]> = [['planejamento', 'Planejamento'], ['execucao', 'Execução'], ['historico', 'Histórico'], ['cadastros', 'Cadastros'], ['carga', 'Carga do dia']];
 const tabFromHash = (): Tab => (TABS.find(([t]) => location.hash === '#' + t)?.[0] ?? 'planejamento');
 
 /* Worker do motor, criado a partir do código embutido na página. */
@@ -45,10 +46,13 @@ function App() {
   const [runId, setRunId] = useState('');
   const [rows, setRows] = useState<AppRow[]>([]);
   const [loading, setLoading] = useState('');
+  const [rev, setRev] = useState(0);
   const [decisions, setDecisions] = useState<Map<string, Decision>>(new Map());
   const [openM, setOpenM] = useState('');
   const [notice, setNotice] = useState('');
   const [names, setNames] = useState<Record<string, string>>({});
+  const [config, setConfig] = useState<Config>(emptyConfig());
+  const [items, setItems] = useState<Map<string, ItemEdit>>(new Map());
   const caps = useRef<{ user: any; dl: any }>({ user: null, dl: null });
 
   useEffect(() => {
@@ -90,6 +94,9 @@ function App() {
   useEffect(() => {
     if (!store) return;
     refreshRuns(store).catch((e) => setNotice('Não foi possível ler as rodadas: ' + e.message));
+    const u1 = store.watchConfig(setConfig, (m) => setNotice('Cadastros: ' + m));
+    const u2 = store.watchItems(setItems, (m) => setNotice('Itens: ' + m));
+    return () => { u1(); u2(); };
   }, [store]);
 
   // Carrega a rodada escolhida e assina as decisões dela.
@@ -101,24 +108,25 @@ function App() {
       .then((r) => { if (on) { setRows(r); setLoading(''); } }, (e) => on && setLoading('Erro ao carregar: ' + e.message));
     const un = store.watchDecisions(runId, (d) => on && setDecisions(d), (m) => on && setNotice(m));
     return () => { on = false; un(); };
-  }, [store, runId]);
+  }, [store, runId, rev]);
 
   // Nomes de quem decidiu ou publicou (resolvidos a cada vez; o banco guarda só ids).
   useEffect(() => {
     const u = caps.current.user;
-    const ids = [...new Set([...[...decisions.values()].map((d) => d.by), ...runs.map((r) => r.by)])].filter((x) => x && x !== 'local' && !(x in names));
+    const ids = [...new Set([...[...decisions.values()].map((d) => d.by), ...runs.map((r) => r.by), ...[...items.values()].map((e) => e.by), ...config.grupos.flatMap((g) => g.usuarios)])].filter((x) => x && x !== 'local' && !(x in names));
     if (!u || !ids.length) return;
     u.profiles(ids).then((ps: Record<string, { name?: string }>) => {
       setNames((n) => ({ ...n, ...Object.fromEntries(ids.map((id) => [id, ps?.[id]?.name || ''])) }));
     }, () => {});
-  }, [decisions, runs]);
+  }, [decisions, runs, items, config]);
   const name = (id: string) => (id === me ? 'você' : names[id] || (id === 'local' ? 'você' : 'alguém da equipe'));
 
   const compute = async (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => {
     onStep('Carregando arquivos');
     const bufs: Record<string, ArrayBuffer> = {};
     for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
-    const m = await callWorker({ type: 'run', hoje, files: bufs }, Object.values(bufs), onStep);
+    const master = { base: config.base, planejadores: config.planejadores, itens: [...items.values()].map(({ m, by: _b, at: _a, ...p }) => [m, p]) };
+    const m = await callWorker({ type: 'run', hoje, files: bufs, master }, Object.values(bufs), onStep);
     return m.rows as AppRow[];
   };
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
@@ -127,6 +135,7 @@ function App() {
     await store.publishRun(meta, r, (d, t) => onStep(`Publicando ${d} de ${t}…`));
     (store as any).dirty = true;
     await refreshRuns(store, hoje);
+    setRev((x) => x + 1);
     go('planejamento');
   };
   const remove = async (id: string) => { if (store) { await store.deleteRun(id); await refreshRuns(store); } };
@@ -149,7 +158,19 @@ function App() {
     catch (e: any) { setNotice(e?.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar: ' + (e?.message ?? e)); }
   };
 
+  const meus = useMemo(() => planejadoresDo(me, config.grupos), [me, config.grupos]);
   const ctx: Ctx = {
+    config, items, meus,
+    canEditItem: (r) => canDecide && (canPublish || !config.grupos.length || meus.has(r.pl)),
+    saveItem: (e) => store!.setItem(e), clearItem: (m) => store!.clearItem(m),
+    saveConfig: (k, rows) => store!.saveConfig(k, rows),
+    searchUsers: async (q) => {
+      const u = caps.current.user;
+      if (!u?.search) return [];
+      const hits = await u.search(q);
+      return (hits ?? []).map((h: any) => ({ id: h.id, name: h.name || '' }));
+    },
+    parseGrupos: async (f) => (await callWorker({ type: 'grupos', data: await f.arrayBuffer() })).rows,
     store: store!, runs, runId, rows, decisions, me, canDecide, canPublish, name, notice, download,
     decide: async (d) => { await store!.setDecision(runId, d); (store as any).dirty = true; },
     undecide: async (m) => { await store!.clearDecision(runId, m); },
@@ -179,7 +200,8 @@ function App() {
       </header>
       <main class="band">
         {connecting && !store ? <p class="empty">Conectando ao banco da aplicação…</p>
-          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} />
+          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} temPerfis={config.base.length > 0} />
+          : tab === 'cadastros' ? <Cadastros ctx={ctx} />
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
           : !runId ? (
             <div class="empty">
@@ -200,4 +222,6 @@ function App() {
   );
 }
 
-render(<App />, document.getElementById('app')!);
+const root = document.getElementById('app')!;
+root.textContent = '';
+render(<App />, root);

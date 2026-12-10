@@ -7,15 +7,20 @@ import {
 
 const PS = 100;
 
-function useFilters(prefix: string) {
+function useFilters(prefix: string, ctx: Ctx) {
   const [q, setQ] = useState('');
+  const [pl, setPl0] = useState(remembered(prefix + 'pl', ctx.meus.size ? '__meus' : ''));
+  const setPl = (v: string) => { setPl0(v); remember(prefix + 'pl', v); };
+  const plOk = (r: AppRow) => (pl === '__meus' ? !ctx.meus.size || ctx.meus.has(r.pl) : !pl || r.pl === pl);
+  const plOpts: Array<[string, string]> = [...(ctx.meus.size ? [['__meus', 'Meus planejadores'] as [string, string]] : []),
+    ...[...new Set(ctx.rows.map((r) => r.pl).filter(Boolean))].sort().map((x) => [x, x] as [string, string])];
   const [u, setU0] = useState(remembered(prefix + 'u'));
   const [t, setT0] = useState(remembered(prefix + 't'));
   const setU = (v: string) => { setU0(v); remember(prefix + 'u', v); };
   const setT = (v: string) => { setT0(v); remember(prefix + 't', v); };
-  const match = (r: AppRow) => (!u || r.u === u) && (!t || r.t === t)
+  const match = (r: AppRow) => plOk(r) && (!u || r.u === u) && (!t || r.t === t)
     && (!q || r.m.toLowerCase().includes(q.toLowerCase()) || r.d.toLowerCase().includes(q.toLowerCase()));
-  return { q, setQ, u, setU, t, setT, match };
+  return { q, setQ, u, setU, t, setT, pl, setPl, plOpts, match };
 }
 
 /* ---------------- Planejamento ---------------- */
@@ -24,7 +29,7 @@ type Sit = 'pendente' | 'ordens' | 'decididas' | 'recusada' | 'todos';
 const SITS: Array<[Sit, string]> = [['pendente', 'Ordens pendentes'], ['ordens', 'Todas as ordens'], ['decididas', 'Aprovadas e ajustadas'], ['recusada', 'Recusadas'], ['todos', 'Todos os itens']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
-  const f = useFilters('p.');
+  const f = useFilters('p.', ctx);
   const [z, setZ] = useState('');
   const [sit, setSit] = useState<Sit>('pendente');
   const [sortK, setSortK] = useState<keyof AppRow>('pr');
@@ -33,7 +38,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
 
-  const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t]);
+  const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const counts = useMemo(() => {
     const c = { itens: base.length, VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0, ordens: 0, pendente: 0, aprovada: 0, ajustada: 0, recusada: 0 } as Record<string, number>;
     for (const r of base) {
@@ -96,6 +101,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       </div>
       <div class="filters">
         <div><label class="l" for="pq">Buscar material ou descrição</label><input id="pq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); reset(); }} /></div>
+        {f.plOpts.length > 0 && <Select id="ppl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); reset(); }} options={f.plOpts} all="Todos" />}
         <Select id="pu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); reset(); }} options={uniq(ctx.rows, 'u')} all="Todas" />
         <Select id="pt" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); reset(); }} options={uniq(ctx.rows, 't')} all="Todos" />
         <Select id="pz" label="Zona" value={z} onChange={(v) => { setZ(v); reset(); }} options={ZONES.map((x) => [x, ZL[x]])} all="Todas" />
@@ -131,7 +137,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                   onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
                 <td><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</td>
                 <td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></td>
-                <td class="desc">{r.d}</td><td>{r.u}</td>
+                <td class="desc">{r.d}</td><td>{r.u}{r.pl && <span class="note"> · {r.pl}</span>}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <ZoneTag z={r.z} />}</td>
                 <td class="n">{pct(r.pr)}</td><td><BufferBar r={r} /></td>
                 <td class="n">{nf.format(r.fl)}</td><td class="n">{nf.format(r.tog)}</td><td class="n">{nf.format(r.adu)}</td>
@@ -156,10 +162,10 @@ const AL: Record<Alerta, string> = { 'SEM ESTOQUE': 'Sem estoque', CRITICO: 'Cr�
 const AORD: Alerta[] = ['SEM ESTOQUE', 'CRITICO', 'ABAIXO DO VERMELHO'];
 
 export function Execucao({ ctx }: { ctx: Ctx }) {
-  const f = useFilters('e.');
+  const f = useFilters('e.', ctx);
   const [a, setA] = useState('');
   const [page, setPage] = useState(0);
-  const all = useMemo(() => ctx.rows.flatMap((r) => { const al = alertaEstoque(r); return al && f.match(r) ? [{ r, al }] : []; }), [ctx.rows, f.q, f.u, f.t]);
+  const all = useMemo(() => ctx.rows.flatMap((r) => { const al = alertaEstoque(r); return al && f.match(r) ? [{ r, al }] : []; }), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const counts = Object.fromEntries(AORD.map((x) => [x, all.filter((y) => y.al === x).length]));
   const view = all.filter((x) => !a || x.al === a).sort((x, y) => AORD.indexOf(x.al) - AORD.indexOf(y.al) || x.r.est / x.r.tor - y.r.est / y.r.tor);
   const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
@@ -177,6 +183,7 @@ export function Execucao({ ctx }: { ctx: Ctx }) {
       </div>
       <div class="filters f3">
         <div><label class="l" for="eq">Buscar material ou descrição</label><input id="eq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
+        {f.plOpts.length > 0 && <Select id="epl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
         <Select id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
         <Select id="et" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't')} all="Todos" />
       </div>

@@ -20,6 +20,8 @@ export interface CadastroRow {
   material: string; descricao: string; unidade: string; familia: string;
   tmat: string; tipSupr: string; umb: string;
   tem: number; pep: number; moq: number; loteMultiplo: number;
+  /** Planejador MRP do SAP (quando o relatório traz a coluna). */
+  planejador?: string;
 }
 
 /** Linha relevante do ajustes.xlsx. */

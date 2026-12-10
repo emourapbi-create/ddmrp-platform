@@ -9,8 +9,8 @@ export const NEED: Array<[string, string]> = [
 ];
 
 /** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
-export function Carga({ shared, runs, compute, publish }: {
-  shared: boolean; runs: RunMeta[];
+export function Carga({ shared, runs, compute, publish, temPerfis }: {
+  shared: boolean; runs: RunMeta[]; temPerfis: boolean;
   compute: (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => Promise<AppRow[]>;
   publish: (hoje: string, rows: AppRow[], onStep: (s: string) => void) => Promise<void>;
 }) {
@@ -30,7 +30,8 @@ export function Carga({ shared, runs, compute, publish }: {
     }
     setPicked(p); setRows(null);
   };
-  const n = NEED.filter(([k]) => picked[k]).length;
+  const need = NEED.filter(([k]) => !(temPerfis && k === 'grupos'));
+  const n = need.filter(([k]) => picked[k]).length;
   const say = (s: string, e = false) => { setStatus(s); setErr(e); };
 
   const onDrop = async (e: DragEvent) => {
@@ -77,11 +78,11 @@ export function Carga({ shared, runs, compute, publish }: {
           </div>
         </div>
         <div class="row">
-          <button type="button" class="primary" disabled={busy || n < NEED.length} onClick={calc}>Calcular</button>
+          <button type="button" class="primary" disabled={busy || n < need.length} onClick={calc}>Calcular</button>
           {rows && <button type="button" class="primary" disabled={busy} onClick={pub}>{shared ? 'Publicar para a equipe' : 'Abrir no planejamento'}</button>}
         </div>
         <p class={`status ${err ? 'err' : ''}`} role="status" aria-live="polite">
-          {status || (n && n < NEED.length ? `${n} de ${NEED.length} arquivos encontrados.` : n === NEED.length ? 'Todos os arquivos encontrados. Clique em Calcular.' : '')}
+          {status || (n && n < need.length ? `${n} de ${NEED.length} arquivos encontrados.` : n === need.length ? 'Todos os arquivos encontrados. Clique em Calcular.' : '')}
         </p>
         {rows && exists && <p class="warn">Já existe uma rodada de {fd(hoje)}. Publicar substitui os números; as decisões tomadas ficam e são marcadas se a sugestão mudar.</p>}
         {k && (
@@ -94,9 +95,10 @@ export function Carga({ shared, runs, compute, publish }: {
       <div class="card">
         <label class="l">Arquivos da pasta do dia</label>
         <ul class="files">
-          {NEED.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label}</li>)}
+          {need.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label}</li>)}
         </ul>
         <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
+        <p class="note">{temPerfis ? 'Perfis de buffer e parâmetros alterados vêm dos Cadastros; o parametros_de_grupo.xlsx não é mais necessário.' : 'Perfis de buffer do parametros_de_grupo.xlsx (importe-os em Cadastros para editar na aplicação). Parâmetros alterados por item vêm dos Cadastros.'}</p>
         <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
       </div>
     </section>

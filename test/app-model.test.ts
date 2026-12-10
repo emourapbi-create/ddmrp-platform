@@ -4,7 +4,7 @@ import { ajustaLote, alertaEstoque, cargaAprovadas, chunkRows, docId, kpis, vali
 const row = (o: Partial<AppRow>): AppRow => ({
   m: 'M1', d: 'Item', u: 'Agrícola', t: 'MATERIA-PRIMA', fam: '', umb: 'KG', dlt: 10, adu: 5, daf: 1, hml: 'M', lms: 'S',
   tor: 50, toy: 100, tog: 150, est: 60, ab: 0, fl: 60, pr: 0.4, z: 'AMARELO', sug: 90, de: '2026-12-20',
-  moq: 0, lm: 0, cd: 0, dd: 30, td: 'CORRIDO', dm: [], err: '', ...o,
+  moq: 0, lm: 0, cd: 0, dd: 30, td: 'CORRIDO', dm: [], err: '', pl: '', po: 'unidade', alt: [], lt: [], pf: [], tx: 0, ...o,
 });
 const dec = (o: Partial<Decision>): Decision => ({ m: 'M1', st: 'aprovada', q: 90, de: '2026-12-20', sug: 90, mot: '', by: 'u1', at: '', ...o });
 

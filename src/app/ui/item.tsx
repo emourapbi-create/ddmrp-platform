@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { ajustaLote, validaDecisao, type AppRow, type Decision, type Status } from '../model';
+import { ajustaLote, validaDecisao, type AppRow, type Decision, type ItemEdit, type Status } from '../model';
+import { validaPerfil, type FactorProfile, type ItemParams } from '../../engine';
+import { PCOLS } from './cadastros';
 import { BufferBar, cod, StatusTag, ZoneTag, fd, fdt, nf, nf0, pct, situacao } from './parts';
 import type { Ctx } from './ctx';
 
@@ -20,7 +22,7 @@ export function ItemDrawer({ r, ctx, onClose }: { r: AppRow; ctx: Ctx; onClose: 
       <aside class="drawer" role="dialog" aria-modal="true" aria-label={`Item ${cod(r.m)}`} tabIndex={-1} ref={ref}>
         <header class="dh">
           <div>
-            <p class="note">{r.u} · {r.t}{r.fam ? ` · ${r.fam}` : ''}</p>
+            <p class="note">{r.u} · {r.t}{r.fam ? ` · ${r.fam}` : ''}{r.pl ? ` · planejador ${r.pl}` : ''}</p>
             <h2>{cod(r.m)}</h2>
             <p class="desc">{r.d}</p>
           </div>
@@ -61,8 +63,13 @@ export function ItemDrawer({ r, ctx, onClose }: { r: AppRow; ctx: Ctx; onClose: 
             <div><dt>Estoque</dt><dd>{nf.format(r.est)}</dd></div>
             <div><dt>NIPs abertas</dt><dd>{nf.format(r.ab)}</dd></div>
             <div><dt>Cobertura</dt><dd>{r.adu > 0 ? `${nf.format(r.est / r.adu)} dias` : '·'}</dd></div>
+            <div><dt>Taxa de variabilidade</dt><dd>{nf.format(r.tx)}</dd></div>
+            <div><dt>Perfil de buffer</dt><dd>{r.po === 'item' ? 'do item' : r.po === 'planejador' ? `do planejador ${r.pl}` : r.po ? 'da unidade' : '·'}</dd></div>
           </dl>
+          {r.alt.length > 0 && <p class="note">Alterado no cadastro: {r.alt.map((k) => LBL[k] ?? k).join(', ')}.</p>}
         </section>
+
+        <ParamsForm r={r} ctx={ctx} />
 
         <History r={r} ctx={ctx} />
       </aside>
@@ -175,6 +182,78 @@ function History({ r, ctx }: { r: AppRow; ctx: Ctx }) {
             <li><b>{fd(run)}</b> <StatusTag s={d.st} /> {d.st !== 'recusada' && `${nf0.format(d.q)} para ${fd(d.de)}`} <span class="note">{ctx.name(d.by)}{d.mot ? ` · ${d.mot}` : ''}</span></li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+const LBL: Record<string, string> = { ltFab: 'LT fabricação', ltNest: 'LT nesting', ltTerc: 'LT terceiro', cicloDdmrp: 'Ciclo DDMRP', tem: 'TEM', pep: 'PEP', ltPmp: 'LT PMP',
+  moq: 'Lote mínimo', loteMultiplo: 'Lote múltiplo', cicloDesejado: 'Ciclo desejado', diasDemanda: 'Dias do ADU', tipoDia: 'Tipo de dia', daf: 'DAF', perfil: 'faixas' };
+const NUMS: Array<[keyof ItemParams, (r: AppRow) => number]> = [
+  ['ltFab', (r) => r.lt[0]], ['ltNest', (r) => r.lt[1]], ['ltTerc', (r) => r.lt[2]], ['cicloDdmrp', (r) => r.lt[3]], ['tem', (r) => r.lt[4]], ['pep', (r) => r.lt[5]], ['ltPmp', (r) => r.lt[6]],
+  ['moq', (r) => r.moq], ['loteMultiplo', (r) => r.lm], ['cicloDesejado', (r) => r.cd], ['diasDemanda', (r) => r.dd], ['daf', (r) => r.daf],
+];
+
+/** Cadastro do item: parâmetros e faixas próprias. Vazio = herda (SAP / ajustes, planejador, unidade). */
+function ParamsForm({ r, ctx }: { r: AppRow; ctx: Ctx }) {
+  const cur = ctx.items.get(r.m);
+  const init = () => {
+    const v: Record<string, string> = {};
+    for (const [k] of NUMS) v[k] = cur?.[k] != null ? String(cur[k]) : '';
+    v.tipoDia = cur?.tipoDia ?? '';
+    for (const [k] of PCOLS) v['p.' + k] = cur?.perfil?.[k] != null ? String(cur.perfil[k]) : '';
+    return v;
+  };
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState(init);
+  const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { setV(init()); setMsg(''); }, [r.m, cur?.at]);
+  const can = ctx.canEditItem(r);
+  const set = (k: string) => (e: Event) => setV({ ...v, [k]: (e.target as HTMLInputElement).value });
+  const num = (s: string) => (s.trim() === '' ? undefined : Number(s.trim().replace(',', '.')));
+
+  const save = async () => {
+    const p: ItemParams = {}; const perfil: Partial<FactorProfile> = {};
+    for (const [k] of NUMS) { const n = num(v[k]); if (n !== undefined) { if (!Number.isFinite(n) || n < 0) { setMsg(`Valor inválido em ${LBL[k]}.`); return; } (p as any)[k] = n; } }
+    if (v.tipoDia === 'CORRIDO' || v.tipoDia === 'UTIL') p.tipoDia = v.tipoDia;
+    for (const [k] of PCOLS) { const n = num(v['p.' + k]); if (n !== undefined) perfil[k] = n; }
+    const e = validaPerfil(perfil); if (e) { setMsg(e); return; }
+    if (Object.keys(perfil).length) p.perfil = perfil;
+    setBusy(true); setMsg('');
+    try {
+      if (!Object.keys(p).length) await ctx.clearItem(r.m);
+      else await ctx.saveItem({ ...p, m: r.m, by: ctx.me, at: new Date().toISOString() } as ItemEdit);
+      setMsg('Salvo. Vale a partir da próxima carga do dia.');
+    } catch (x: any) { setMsg('Erro: ' + x.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <section>
+      <div class="row sp"><h3>Cadastro do item</h3>
+        <button type="button" class="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fechar' : can ? 'Editar parâmetros' : 'Ver parâmetros'}</button></div>
+      {cur && <p class="note">Alterado por {ctx.name(cur.by)}, {fdt(cur.at)}.</p>}
+      {open && (
+        <div>
+          <p class="note">Campo vazio usa o valor do SAP e dos ajustes; nas faixas, o do planejador ou da unidade. O número cinza é o valor usado na rodada aberta.</p>
+          <div class="pgrid">
+            {NUMS.map(([k, f]) => <div><label class="l" for={`ip-${k}`}>{LBL[k]}</label><input id={`ip-${k}`} inputMode="decimal" disabled={!can} placeholder={nf.format(f(r) ?? 0)} value={v[k]} onInput={set(k)} /></div>)}
+            <div><label class="l" for="ip-td">Tipo de dia</label>
+              <select id="ip-td" disabled={!can} value={v.tipoDia} onChange={set('tipoDia')}>
+                <option value="">{`herda (${r.td === 'UTIL' ? 'úteis' : 'corridos'})`}</option><option value="UTIL">Úteis</option><option value="CORRIDO">Corridos</option>
+              </select></div>
+          </div>
+          <h3 class="mt">Faixas do buffer</h3>
+          <div class="pgrid">
+            {PCOLS.map(([k, l, t], i) => <div><label class="l" for={`ip-p${k}`} title={t}>{l}</label><input id={`ip-p${k}`} inputMode="decimal" disabled={!can} placeholder={r.pf[i] != null ? nf.format(r.pf[i]) : ''} value={v['p.' + k]} onInput={set('p.' + k)} /></div>)}
+          </div>
+          {can ? (
+            <div class="row mt">
+              <button type="button" class="primary" disabled={busy} onClick={save}>Salvar cadastro do item</button>
+              {cur && <button type="button" disabled={busy} onClick={() => { const e: Record<string, string> = {}; for (const k of Object.keys(v)) e[k] = ''; setV(e); }}>Limpar tudo</button>}
+              <span class="note" role="status">{msg}</span>
+            </div>
+          ) : <p class="note">Só os planejadores do grupo deste item, ou editores, alteram o cadastro dele.</p>}
+        </div>
       )}
     </section>
   );

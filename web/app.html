@@ -54,8 +54,8 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--brick)}
 .kpi span{font-size:13px;color:var(--mute)}
 .kpi.sel{box-shadow:inset 0 -4px 0 var(--brick)}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
-.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));gap:10px;align-items:end;margin-bottom:12px}
-.filters.f3{grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))}
+.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(auto-fit,minmax(140px,1fr));gap:10px;align-items:end;margin-bottom:12px}
+
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.grow{flex:1}
 .scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:6px}
 table{border-collapse:collapse;width:100%;font-size:14px}
@@ -111,10 +111,18 @@ tr.cur td{background:light-dark(#f5efe9,#2a2420)}
 .dchart .plot i.z{opacity:0}.dchart .plot i{flex:1;background:var(--ink);opacity:.75;min-height:1px;border-radius:1px 1px 0 0}
 .dchart hr{position:absolute;left:0;right:0;margin:0;border:0;border-top:2px dashed var(--brick)}
 .dchart .xl{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:3px}
+.subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}.subtabs button{min-height:38px;font-size:15px;border-color:var(--rule)}.subtabs button.on{border-color:var(--ink);box-shadow:inset 0 -3px 0 var(--brick)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px;margin:10px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.chip{display:inline-flex;align-items:center;gap:4px;padding:3px 4px 3px 10px;border:1px solid var(--rule);border-radius:14px;font-size:14px}
+.chip button{min-height:24px;padding:0 6px;border:0;background:none;font-size:16px}
+.usearch{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.usearch input{flex:1 1 220px}
+.ptab td{padding:4px 6px}.ptab input.num{width:72px;min-height:36px;padding:4px 6px;text-align:right;font-size:14px}.ptab input.code{width:90px;min-height:36px;font-size:14px}.ptab select{min-height:36px;font-size:14px;width:170px}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}
+.mt{margin-top:12px}.filters.f1{grid-template-columns:minmax(0,1fr)}
 .hist{list-style:none;padding:0;margin:0;font-size:14px}.hist li{padding:5px 0;border-bottom:1px solid var(--rule)}
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(5,minmax(0,1fr))}.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.filters>div:first-child{grid-column:1/-1}}
 @media(max-width:800px){.setup{grid-template-columns:minmax(0,1fr)}.runsel{width:100%}}
-@media(max-width:600px){.brand{width:100%;padding-bottom:0}.tabs{flex-wrap:nowrap;overflow-x:auto;order:3;width:100%}.tabs a{white-space:nowrap}.kpis,.kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}.filters,.filters.f3{grid-template-columns:minmax(0,1fr)}.files{columns:1}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs a{padding:8px 10px 10px}}
+@media(max-width:600px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.brand{width:100%;padding-bottom:0}.tabs{flex-wrap:nowrap;overflow-x:auto;order:3;width:100%}.tabs a{white-space:nowrap}.kpis,.kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}.filters,.filters.f3{grid-template-columns:minmax(0,1fr)}.files{columns:1}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs a{padding:8px 10px 10px}}
 @media(prefers-reduced-motion:no-preference){.drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(40px);opacity:.6}}}
 </style>
 </head>

@@ -8,8 +8,12 @@
  *  runs/{dia}                 resumo da rodada (RunMeta), gravado por último
  *  runs/{dia}/chunks/{n}      { rows: AppRow[] }
  *  dec/{dia}/items/{material} Decision
+ *  cfg/perfis | cfg/planejadores | cfg/grupos   { rows: [...] }  cadastros (só editores gravam)
+ *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
  */
-import { chunkRows, docId, type AppRow, type Decision, type RunMeta } from './model';
+const CFG: Array<keyof Config> = ['base', 'planejadores', 'grupos'];
+const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
+import { chunkRows, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 
 export interface Store {
   readonly shared: boolean;
@@ -23,6 +27,11 @@ export interface Store {
   clearDecision(runId: string, material: string): Promise<void>;
   /** Decisões de um item nas rodadas indicadas (ficha do item). */
   itemHistory(material: string, runIds: string[]): Promise<Array<{ run: string; d: Decision }>>;
+  watchConfig(cb: (c: Config) => void, err?: (msg: string) => void): () => void;
+  saveConfig<K extends keyof Config>(k: K, rows: Config[K]): Promise<void>;
+  watchItems(cb: (m: Map<string, ItemEdit>) => void, err?: (msg: string) => void): () => void;
+  setItem(e: ItemEdit): Promise<void>;
+  clearItem(material: string): Promise<void>;
 }
 
 /* ---------------- banco do artefato ---------------- */
@@ -105,9 +114,36 @@ export class DbStore implements Store {
       .then((s: any) => (s.exists ? [{ run, d: s.data() as Decision }] : []), () => [])));
     return out.flat();
   }
+
+  watchConfig(cb: (c: Config) => void, err?: (m: string) => void) {
+    const cur = emptyConfig();
+    const uns = CFG.map((k) => this.db.doc(cfgDoc(k)).onSnapshot(
+      (s: any) => { (cur as any)[k] = (s.exists ? s.data()?.rows : null) ?? []; cb({ ...cur }); },
+      (e: any) => err?.(msg(e))));
+    return () => uns.forEach((u: () => void) => u());
+  }
+
+  async saveConfig<K extends keyof Config>(k: K, rows: Config[K]) {
+    try { await retry(() => this.db.doc(cfgDoc(k)).set({ rows })); } catch (e) { throw new Error(msg(e)); }
+  }
+
+  watchItems(cb: (m: Map<string, ItemEdit>) => void, err?: (m: string) => void) {
+    return this.db.collection('itens').onSnapshot(
+      (s: any) => cb(new Map(s.docs.map((d: any) => { const x = d.data() as ItemEdit; return [x.m, x]; }))),
+      (e: any) => err?.(msg(e)));
+  }
+
+  async setItem(e: ItemEdit) {
+    try { await retry(() => this.db.doc(`itens/${docId(e.m)}`).set(JSON.parse(JSON.stringify(e)))); } catch (x) { throw new Error(msg(x)); }
+  }
+
+  async clearItem(m: string) {
+    try { await retry(() => this.db.doc(`itens/${docId(m)}`).delete()); } catch (x) { throw new Error(msg(x)); }
+  }
 }
 
 /* ---------------- só nesta aba ---------------- */
+
 
 export class MemoryStore implements Store {
   readonly shared = false;
@@ -135,6 +171,15 @@ export class MemoryStore implements Store {
     m.set(d.m, d); this.emit(runId);
   }
   async clearDecision(runId: string, material: string) { this.dec.get(runId)?.delete(material); this.emit(runId); }
+  private cfg = emptyConfig();
+  private cfgSubs = new Set<(c: Config) => void>();
+  private items = new Map<string, ItemEdit>();
+  private itemSubs = new Set<(m: Map<string, ItemEdit>) => void>();
+  watchConfig(cb: (c: Config) => void) { this.cfgSubs.add(cb); queueMicrotask(() => cb({ ...this.cfg })); return () => { this.cfgSubs.delete(cb); }; }
+  async saveConfig<K extends keyof Config>(k: K, rows: Config[K]) { this.cfg = { ...this.cfg, [k]: rows }; for (const cb of this.cfgSubs) cb({ ...this.cfg }); }
+  watchItems(cb: (m: Map<string, ItemEdit>) => void) { this.itemSubs.add(cb); queueMicrotask(() => cb(new Map(this.items))); return () => { this.itemSubs.delete(cb); }; }
+  async setItem(e: ItemEdit) { this.items.set(e.m, e); for (const cb of this.itemSubs) cb(new Map(this.items)); }
+  async clearItem(m: string) { this.items.delete(m); for (const cb of this.itemSubs) cb(new Map(this.items)); }
   async itemHistory(material: string, runIds: string[]) {
     return runIds.flatMap((run) => { const d = this.dec.get(run)?.get(material); return d ? [{ run, d }] : []; });
   }
