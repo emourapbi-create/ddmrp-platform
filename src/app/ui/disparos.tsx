@@ -182,7 +182,7 @@ export function Disparos({ ctx }: { ctx: Ctx }) {
                   <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</div>
                   <div class="it2" title={`${r.u} · ${r.d}`}><b class="un">{r.u}</b> · {r.d}</div>
                 </td>
-                <td class="n">{r.daf !== 1 ? <span class="comdaf" title={`ADU já com DAF ${nf3.format(r.daf)}: sem DAF seria ${nc(r.adu / (r.daf || 1), 1)}`}><b>{nc(r.adu, 1)}</b><span class="dafv">DAF {nf3.format(r.daf)}</span></span> : <>{nc(r.adu, 1)}<div class="note">sem DAF</div></>}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
+                <td class="n">{r.daf !== 1 || r.fx != null ? <span class="comdaf" title={`${r.fx != null ? `ADU fixa ${nc(r.fx, 1)} (calculado seria ${nc(r.ac ?? 0, 1)})` : ''}${r.daf !== 1 ? ` · DAF ${nf3.format(r.daf)}: sem DAF seria ${nc(r.adu / (r.daf || 1), 1)}` : ''}`}><b>{nc(r.adu, 1)}</b><span class="dafv">{r.fx != null ? 'ADU fixa' : ''}{r.fx != null && r.daf !== 1 ? ' · ' : ''}{r.daf !== 1 ? `DAF ${nf3.format(r.daf)}` : ''}</span></span> : <>{nc(r.adu, 1)}<div class="note">sem DAF</div></>}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td><Camada r={r} /></td>
                 <td class="n"><b title={nf0.format(r.fl)}>{nc(r.fl)}</b><div class="note">TOG {nc(r.tog)}</div></td>
                 <td class="n"><b>{nf0.format(r.sug)}</b><div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></td>

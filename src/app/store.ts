@@ -12,7 +12,7 @@
  *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
  *  hist/{dia}                 Snapshot: fotografia agregada da rodada (visão histórica)
  */
-const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario'];
+const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario', 'adufixa'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
 import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot, ajPack, ajUnpack, type AjusteCad, type AjustesMeta } from './model';
 

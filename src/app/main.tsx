@@ -20,7 +20,7 @@ declare global { interface Window { claude?: { use: (n: string) => Promise<any> 
 type Tab = 'daf' | 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
 /** Processos (botões principais) e suas telas, na ordem do fluxo. A primeira tela listada em `inicio` abre ao clicar no processo. */
 const PROC: Array<{ id: string; nome: string; inicio: Tab; telas: Array<[Tab, string]> }> = [
-  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Carga de dados'], ['daf', 'DAF'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
+  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Carga de dados'], ['daf', 'Ajustes de ADU'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
   { id: 'exec', nome: 'Execução', inicio: 'execucao', telas: [['execucao', 'Execução']] },
   { id: 'ana', nome: 'Análise', inicio: 'analises', telas: [['analises', 'Análise']] },
   { id: 'gov', nome: 'Governança', inicio: 'cadastros', telas: [['cadastros', 'Cadastros'], ['historico', 'Histórico']] },
@@ -143,7 +143,7 @@ function App() {
     onStep('Lendo parâmetros dos itens');
     const aj = await store!.loadAjustes();
     if (!aj.rows.length) throw new Error('Sem parâmetros dos itens cadastrados. Importe a base em Governança › Cadastros › Parâmetros dos itens.');
-    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf, calendario: config.calendario, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
+    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf, adufixa: config.adufixa, calendario: config.calendario, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
     return m.rows as AppRow[];
   };
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {

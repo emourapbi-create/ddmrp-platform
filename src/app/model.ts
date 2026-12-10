@@ -27,6 +27,8 @@ export interface AppRow {
   pf: number[]; tx: number;
   /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'd' = carteira (sem consumo no período). cm = [média, desvio] diários do consumo. */
   vo?: 'c' | 'd'; cm?: [number, number] | null;
+  /** ADU calculado pela carteira (sem DAF e sem ADU fixa) e ADU fixa usada na rodada (sem DAF), se houver. */
+  ac?: number; fx?: number | null;
   /** Custo unitário (R$ por UMB); 0 = sem custo. */
   pu: number;
   /** Saldo de OPs (total e só DDMRP) e de OCs abertas; null = relatórios de ordens não informados na carga. */
@@ -47,8 +49,12 @@ export interface LimiteDias { u: string; t: string; dias: number }
 export interface DafCad { m: string; f: number; ini: string; fim: string; u?: string; obs?: string }
 /** Dia bloqueado do calendário (feriado, férias coletivas): não conta no horizonte do ADU nem como data de entrega. */
 export interface DiaBloqueado { d: string; obs?: string }
-export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[] }
-export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [] });
+/** ADU fixa (demanda arbitrada): substitui o ADU calculado do item enquanto vigente; o DAF continua valendo por cima. */
+export interface AduFixaCad { m: string; a: number; ini: string; fim: string; u?: string; obs?: string }
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[]; adufixa: AduFixaCad[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [], adufixa: [] });
+/** ADU fixa vigente por material na data (com duas linhas vigentes vale a última). */
+export const aduFixaVigente = (list: AduFixaCad[], dia: string) => { const m = new Map<string, number>(); for (const x of list) if (dafSituacao(x as any, dia) === 'vigente' && x.a >= 0) m.set(x.m, x.a); return m; };
 /** Situação de uma linha de DAF na data: vigente, futura ou vencida. */
 export const dafSituacao = (x: DafCad, dia: string): 'vigente' | 'futuro' | 'vencido' => (dia < x.ini ? 'futuro' : dia > x.fim ? 'vencido' : 'vigente');
 
@@ -101,7 +107,7 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null, pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null, pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
     na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),
     od: [
       ...(r.nipsLista ?? []).map((x) => ['N', x.n, x.d, r2(x.q), ''] as [string, string, string, number, string]),
@@ -412,6 +418,17 @@ export function bufferComDaf(r: AppRow, k: number) {
   const tor = R, toy = R + Y, tog = R + Y + G;
   const disparo = tog > 0 && r.fl <= toy ? Math.max(0, Math.round(tog - r.fl)) : 0;
   return { adu, tor, toy, tog, R, Y, G, medio: R + G / 2, disparo };
+}
+
+/** Buffer do item recalculado para outro ADU ajustado (ADU × DAF), com o mesmo perfil, DLT e lotes da rodada. */
+export function bufferComAdu(r: AppRow, aduAj: number) {
+  const fDlt = (r.lms === 'S' ? r.pf[2] : r.lms === 'L' ? r.pf[4] : r.pf[3]) ?? 0;
+  const fVar = (r.hml === 'L' ? r.pf[7] : r.hml === 'H' ? r.pf[9] : r.pf[8]) ?? 0;
+  const Y = aduAj * r.dlt, R1 = Y * fDlt, R = R1 * (1 + fVar);
+  const G = aduAj > 0 ? Math.max(r.moq, aduAj * r.cd, R1) : 0;
+  const tor = R, toy = R + Y, tog = R + Y + G;
+  const disparo = tog > 0 && r.fl <= toy ? Math.max(0, Math.round(tog - r.fl)) : 0;
+  return { adu: aduAj, tor, toy, tog, R, Y, G, medio: R + G / 2, disparo };
 }
 
 /** Parâmetros manuais do item (antigo ajustes.xlsx): lead times, ciclos, horizonte do ADU, tipo de dia e se entra no cálculo. */

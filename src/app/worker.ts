@@ -41,7 +41,8 @@ self.onmessage = async (ev: MessageEvent) => {
         if (f.ops) P.parseOps(f.ops, ordens);
         if (f.ocs) P.parseOcs(f.ocs, ordens);
       }
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens, consumo });
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens, consumo,
+        aduFixa: (() => { const mf = new Map<string, number>(); for (const x of (msg.adufixa ?? []) as Array<{ m: string; a: number; ini: string; fim: string }>) if (x.ini <= msg.hoje && msg.hoje <= x.fim && x.a >= 0) mf.set(x.m, x.a); return mf; })() });
       post({ type: 'done', rows: rows.map(toAppRow) });
     } else if (msg.type === 'ajustes') {
       // Importação do cadastro de parâmetros dos itens: ajustes.xlsx e/ou custo.xlsx (só o custo dos itens do cadastro).

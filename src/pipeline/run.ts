@@ -27,6 +27,8 @@ export interface PilotInputs {
   consumo?: Map<string, Map<string, number>>;
   /** Janela da variabilidade pelo consumo, em dias corridos até a véspera da data de referência (padrão 90). */
   diasConsumo?: number;
+  /** ADU fixa vigente por material (cadastro Ajustes de ADU): substitui o ADU calculado; o DAF continua valendo. */
+  aduFixa?: Map<string, number>;
 }
 
 export interface PilotRow extends BufferResult {
@@ -52,6 +54,8 @@ export interface PilotRow extends BufferResult {
   atrasos: { nip: number; op: number | null; oc: number | null };
   /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias) ou carteira (sem consumo no período / sem arquivo). */
   varOrigem: 'consumo' | 'carteira';
+  /** ADU calculado pela carteira (sem DAF) e ADU fixa usada no lugar dele (null se não houver). */
+  aduCalc: number; aduFixa: number | null;
   /** Média e desvio diários do consumo real na janela (null sem arquivo de consumo). */
   consumo: { media: number; desvio: number } | null;
   erro?: string;
@@ -88,8 +92,10 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     if (!horizontes.has(hk)) horizontes.set(hk, horizonDays(inicioAdu, p.diasDemanda, inp.bloqueados, p.tipoDia));
     const byDay = dem.get(it.material);
     const serie: Array<[string, number]> = byDay ? horizontes.get(hk)!.flatMap((k) => (byDay.get(k) ? [[k, byDay.get(k)!] as [string, number]] : [])) : [];
-    const a = inp.aduOverride?.get(it.material)
+    const a0 = inp.aduOverride?.get(it.material)
       ?? (p.diasDemanda > 0 ? (({ adu, desvio }) => ({ adu, desvio }))(aduFromDemand(dem.get(it.material), horizontes.get(hk)!)) : { adu: 0, desvio: 0 });
+    const fixa = inp.aduFixa?.get(it.material);
+    const a = fixa != null ? { adu: fixa, desvio: a0.desvio } : a0;
     const e = est.get(it.material) ?? 0, n = nips.get(it.material) ?? 0;
     const dltDias = it.ltFab + it.ltNest + it.ltTerc + it.cicloDdmrp + it.tem + it.pep + it.ltPmp;
     const ek = `${dltDias}|${p.tipoDia}|e`;
@@ -101,7 +107,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
       ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
       nipsLista: (nipsLista.get(it.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
       atrasos: { nip: 0, op: null as number | null, oc: null as number | null },
-      varOrigem: 'carteira' as 'consumo' | 'carteira', consumo: null as { media: number; desvio: number } | null };
+      varOrigem: 'carteira' as 'consumo' | 'carteira', aduCalc: a0.adu, aduFixa: fixa ?? null, consumo: null as { media: number; desvio: number } | null };
     const ol = base.ordens?.lista ?? [];
     base.atrasos = {
       nip: base.nipsLista.reduce((s, x) => s + (atrasada(x.d) ? x.q : 0), 0),
@@ -116,7 +122,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
       ltFab: it.ltFab, ltNest: it.ltNest, ltTerc: it.ltTerc, cicloDdmrp: it.cicloDdmrp, tem: it.tem, pep: it.pep, ltPmp: it.ltPmp,
       moq: it.moq, loteMultiplo: it.loteMultiplo, cicloDesejado: it.cicloDesejado,
-      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: varOrigem === 'consumo' ? vc!.cv! : undefined,
+      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: varOrigem === 'consumo' ? vc!.cv! : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
       estoque: e, ordensAbertas: n, demandaQualificada: 0,
     }, g);
     out.push({ ...b, ...base });
