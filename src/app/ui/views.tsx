@@ -2,6 +2,7 @@ import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
 import { atrasoDisparo, disparoAtrasado, type AppRow } from '../model';
 import type { Ctx } from './ctx';
+import { Mais, OrdensItem } from './ordens';
 import {
   BufferBar, Pager, cod, SL, Select, Multi, has, sel as selOf, NONE, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq, initial, takePreset,
 } from './parts';
@@ -38,6 +39,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
+  const [aberto, setAberto] = useState('');
 
   const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const counts = useMemo(() => {
@@ -126,12 +128,12 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       </div>
       {ctx.notice && <p class="note">{ctx.notice}</p>}
 
-      <div class="scroll"><table class="plan fixo">
+      <div class="scroll"><table class="plan fixo comdet">
         <colgroup>
           {ctx.canDecide && <col style={{ width: '34px' }} />}
           <col style={{ width: '19%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
           <col style={{ width: '10%' }} /><col style={{ width: '12%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} />
-          <col style={{ width: '7.5%' }} /><col style={{ width: '9%' }} /><col style={{ width: '82px' }} />
+          <col style={{ width: '7.5%' }} /><col style={{ width: '9%' }} /><col style={{ width: '116px' }} />
         </colgroup>
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
@@ -139,10 +141,10 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
           {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo · % amarelo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
-          {slice.length ? slice.map((r) => {
-            const d = ctx.decisions.get(r.m); const s = situacao(r, d);
-            return (
-              <tr class={s === 'pendente' ? '' : 'done'}>
+          {slice.length ? slice.flatMap((r) => {
+            const d = ctx.decisions.get(r.m); const s = situacao(r, d); const on = aberto === r.m;
+            const tr = (
+              <tr class={`${s === 'pendente' ? '' : 'done'} ${on ? 'open' : ''}`}>
                 {ctx.canDecide && <td class="ck">{s === 'pendente' && <input type="checkbox" aria-label={`Selecionar ${cod(r.m)}`} checked={sel.has(r.m)}
                   onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
                 <td class="it">
@@ -158,9 +160,10 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 <td class="n">{otog(r) > 0 ? <><b class="exc" title={nf0.format(otog(r))}>+{nc(otog(r))}</b>{r.pu > 0 && <div class="note" title={brl0.format(otog(r) * r.pu)}>{brlC.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide
                   ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
-                  : null}</td>
+                  : null}<Mais on={on} onClick={() => setAberto(on ? '' : r.m)} /></td>
               </tr>
             );
+            return on ? [tr, <tr class="det"><td colSpan={ctx.canDecide ? 12 : 11}><OrdensItem r={r} hoje={ctx.runId} /></td></tr>] : [tr];
           }) : <tr><td colSpan={12} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
         </tbody>
       </table></div>

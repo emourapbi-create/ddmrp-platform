@@ -47,3 +47,8 @@ function Quadro({ titulo, cls, lista, hoje, umb, tipo, vazio }: { titulo: string
     </section>
   );
 }
+
+/** Botão "+" que abre (e "−" que fecha) as NIPs e ordens do item na própria tabela. */
+export function Mais({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return <button type="button" class="mais" aria-expanded={on} aria-label={on ? 'Fechar NIPs e ordens do item' : 'Ver NIPs e ordens do item'} title={on ? 'Fechar NIPs e ordens' : 'Ver NIPs e ordens em aberto'} onClick={(e) => { e.stopPropagation(); onClick(); }}>{on ? '−' : '+'}</button>;
+}

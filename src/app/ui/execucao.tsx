@@ -2,7 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { bandaExec, execucao, type AppRow, type StExec } from '../model';
 import type { Ctx } from './ctx';
 import { Multi, Pager, cod, has, nf, nf0, remember, remembered, takePreset, uniq } from './parts';
-import { OrdensItem } from './ordens';
+import { Mais, OrdensItem } from './ordens';
 import { TIPO_LABEL } from './perfis';
 import { useFilters } from './views';
 
@@ -231,7 +231,7 @@ function Falta({ ctx }: { ctx: Ctx }) {
         <Multi id="ft" label="Desacoplamento" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
       </div>
       {foco && <div class="toolbar"><span class="note">Mostrando só itens com {foco === 'nip' ? 'NIPs' : 'ordens'} em atraso.</span><button type="button" class="sm" onClick={() => setFoco('')}>Mostrar todos</button></div>}
-      <div class="scroll"><table class="plan fixo falta">
+      <div class="scroll"><table class="plan fixo falta comdet">
         <colgroup>
           <col style={{ width: '17%' }} /><col style={{ width: '7%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
           <col style={{ width: '9%' }} /><col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} />
@@ -254,7 +254,7 @@ function Falta({ ctx }: { ctx: Ctx }) {
                 <td class="n">{r.ab ? <><b>{nc(r.ab)}</b><div class="note">{((n) => `${nf0.format(n)} ${n === 1 ? 'NIP' : 'NIPs'}`)((r.od ?? []).filter((o) => o[0] === 'N').length)}</div></> : <span class="warn">nenhuma</span>}</td>
                 <td class="n">{r.na ? <b class="atr-t">{nc(r.na)}</b> : <span class="note">·</span>}</td>
                 <td class="n">{atr(r.op == null ? null : ordAtr(r), r.op == null ? null : ordTot(r))}</td>
-                <td class="n"><button type="button" class="tg" aria-expanded={on} aria-label={on ? 'Fechar ordens do item' : 'Ver ordens do item'} onClick={(ev) => { ev.stopPropagation(); setOpen(on ? '' : r.m); }}>{on ? '−' : '+'}</button></td>
+                <td class="n"><Mais on={on} onClick={() => setOpen(on ? '' : r.m)} /></td>
               </tr>
             );
             return on ? [tr, <tr class="det"><td colSpan={10}><OrdensItem r={r} hoje={hoje} /></td></tr>] : [tr];

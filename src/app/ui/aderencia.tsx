@@ -4,6 +4,7 @@ import type { Ctx } from './ctx';
 import { Multi, Pager, cod, has, joinSel, nf0, takePreset, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 import { useFilters } from './views';
+import { Mais, OrdensItem } from './ordens';
 
 const PS = 50;
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
@@ -26,6 +27,7 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
   const [st, setSt] = useState<string>(() => takePreset('d.st') ?? joinSel(['abrir', 'corte']));
   const [page, setPage] = useState(0);
   const [msg, setMsg] = useState('');
+  const [aberto, setAberto] = useState('');
   const [sortK, setSortK] = useState<SK>('valor');
   const [sortD, setSortD] = useState(-1);
   const semOrdens = !ctx.rows.some((r) => r.op != null);
@@ -95,19 +97,19 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
           options={[['abrir', 'Abrir ordem'], ['corte', 'Potencial de corte'], ['ok', 'Aderente']]} all="Todas" />
       </div>
       <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença (quantidade × custo), do maior para o menor.</span></div>
-      <div class="scroll"><table class="plan fixo">
+      <div class="scroll"><table class="plan fixo comdet">
         <colgroup>
           <col style={{ width: '18%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
-          <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '9%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} />
+          <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '9%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} /><col style={{ width: '40px' }} />
         </colgroup>
         <thead><tr>
           {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('st', 'Situação')}
           {th('planejado', 'Planejado (NIP + disparo)', true)}{th('ordens', 'Ordens (OP + OC)', true)}
-          {th('dif', 'Diferença', true)}{th('desvio', 'Desvio %', true)}{th('valor', 'Valor R$', true)}
+          {th('dif', 'Diferença', true)}{th('desvio', 'Desvio %', true)}{th('valor', 'Valor R$', true)}<th><span class="sr">Abrir</span></th>
         </tr></thead>
         <tbody>
-          {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, a }) => (
-            <tr>
+          {view.length ? view.slice(pg * PS, pg * PS + PS).flatMap(({ r, a }) => { const on = aberto === r.m; const tr = (
+            <tr class={on ? 'open' : ''}>
               <td class="it"><div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></div><div class="it2" title={r.d}>{r.d}</div></td>
               <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
               <td><span class={`ad ad-${a.st}`}>{SL[a.st]}</span></td>
@@ -116,8 +118,9 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
               <td class="n"><b class={`ad-t-${a.st}`} title={nf0.format(a.dif)}>{a.dif > 0 ? '+' : ''}{nc(a.dif)}</b></td>
               <td class="n">{a.st === 'ok' ? '0%' : pctD(a.desvio)}</td>
               <td class="n">{a.valor ? <b title={brl.format(a.valor)}>{brlC.format(a.valor)}</b> : <span class="note">{r.pu > 0 ? '·' : 'sem custo'}</span>}</td>
+              <td class="n"><Mais on={on} onClick={() => setAberto(on ? '' : r.m)} /></td>
             </tr>
-          )) : <tr><td colSpan={10} class="empty">Nenhum item nesta situação com esses filtros.</td></tr>}
+          ); return on ? [tr, <tr class="det"><td colSpan={11}><OrdensItem r={r} hoje={ctx.runId} /></td></tr>] : [tr]; }) : <tr><td colSpan={11} class="empty">Nenhum item nesta situação com esses filtros.</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
