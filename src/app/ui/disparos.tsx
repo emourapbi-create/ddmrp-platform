@@ -2,14 +2,14 @@ import { useMemo, useState } from 'preact/hooks';
 import { ajustaLote, atrasoDisparo, diasCobertura, disparoAtrasado, disparoDecidido, disparoLongo, type AppRow, type Decision } from '../model';
 import type { Ctx } from './ctx';
 import { Mais, OrdensItem } from './ordens';
-import { Multi, NONE, Pager, StatusTag, cod, fd, has, nf, nf0, sel as selOf, situacao, takePreset, uniq } from './parts';
+import { Multi, NONE, Pager, StatusTag, cod, fd, has, nf, nf0, nf3, sel as selOf, situacao, takePreset, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 import { Atraso, Camada, Cobertura, brl0, brlC, brlK, camadaOrd, nc, useFilters } from './views';
 
 const PS = 100;
 type Sit = 'pendente' | 'atrasados' | 'longos' | 'decididas' | 'recusada';
 const SITS: Array<[Sit, string]> = [['pendente', 'Pendentes'], ['atrasados', 'Atrasados (maiores que o verde)'], ['longos', 'Acima do limite de dias de consumo'], ['decididas', 'Aprovados e ajustados'], ['recusada', 'Recusados']];
-type DK = 'm' | 'pl' | 'camada' | 'fl' | 'sug' | 'qtd' | 'valor' | 'dias' | 'atraso';
+type DK = 'm' | 'adu' | 'camada' | 'fl' | 'sug' | 'qtd' | 'valor' | 'dias' | 'atraso';
 type Acao = 'aprovar' | 'ajustar' | 'recusar';
 
 /** Disparos do dia: só itens com NIP sugerida. Aprovar, ajustar a quantidade ou recusar, e fechar o planejamento do dia. */
@@ -46,7 +46,7 @@ export function Disparos({ ctx }: { ctx: Ctx }) {
   }, [base, ctx.decisions, ctx.config.limites]);
 
   const val = (r: AppRow, k: DK): number | string =>
-    k === 'm' || k === 'pl' ? r[k] : k === 'camada' ? camadaOrd(r) * 10 + r.pr : k === 'fl' ? r.fl : k === 'sug' ? r.sug : k === 'qtd' ? qVale(r)
+    k === 'm' ? r[k] : k === 'adu' ? (r.daf !== 1 ? 1e12 : 0) + r.adu : k === 'camada' ? camadaOrd(r) * 10 + r.pr : k === 'fl' ? r.fl : k === 'sug' ? r.sug : k === 'qtd' ? qVale(r)
       : k === 'valor' ? qVale(r) * (r.pu || 0) + qVale(r) * 1e-9 : k === 'dias' ? Math.min(diasCobertura(qVale(r), r.adu), 1e9) : atrasoDisparo(r).valor || atrasoDisparo(r).excedente * 1e-6;
   const view = useMemo(() => base.filter((r) => {
     if (!sit) return true;
@@ -160,14 +160,14 @@ export function Disparos({ ctx }: { ctx: Ctx }) {
       <div class="scroll"><table class="plan fixo comdet disp">
         <colgroup>
           {ctx.canDecide && <col style={{ width: '34px' }} />}
-          <col style={{ width: '19%' }} /><col style={{ width: '5%' }} /><col style={{ width: '8%' }} /><col style={{ width: '9%' }} />
+          <col style={{ width: '18%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '8%' }} /><col style={{ width: '9%' }} />
           <col style={{ width: '8%' }} /><col style={{ width: '8%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} />
           <col style={{ width: '6%' }} /><col style={{ width: '8%' }} /><col style={{ width: '116px' }} />
         </colgroup>
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item · unidade')}{th('pl', 'Planej.')}<th>Desacopl.</th>{th('camada', 'Camada · % buffer')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Sugerido', true)}{th('qtd', 'Quantidade', true)}{th('valor', 'Valor', true)}{th('dias', 'Dias', true)}{th('atraso', 'Atraso · % amarelo', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item · unidade')}{th('adu', 'ADU · DAF', true)}<th>Desacopl.</th>{th('camada', 'Camada · % buffer')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Sugerido', true)}{th('qtd', 'Quantidade', true)}{th('valor', 'Valor', true)}{th('dias', 'Dias', true)}{th('atraso', 'Atraso · % amarelo', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.flatMap((r) => {
@@ -182,7 +182,7 @@ export function Disparos({ ctx }: { ctx: Ctx }) {
                   <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</div>
                   <div class="it2" title={`${r.u} · ${r.d}`}><b class="un">{r.u}</b> · {r.d}</div>
                 </td>
-                <td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
+                <td class="n">{r.daf !== 1 ? <span class="comdaf" title={`ADU já com DAF ${nf3.format(r.daf)}: sem DAF seria ${nc(r.adu / (r.daf || 1), 1)}`}><b>{nc(r.adu, 1)}</b><span class="dafv">DAF {nf3.format(r.daf)}</span></span> : <>{nc(r.adu, 1)}<div class="note">sem DAF</div></>}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td><Camada r={r} /></td>
                 <td class="n"><b title={nf0.format(r.fl)}>{nc(r.fl)}</b><div class="note">TOG {nc(r.tog)}</div></td>
                 <td class="n"><b>{nf0.format(r.sug)}</b><div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></td>

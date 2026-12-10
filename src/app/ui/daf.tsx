@@ -9,6 +9,7 @@ import { brlC, brl0, nc, useFilters } from './views';
 
 const SIT_DAF: Record<string, string> = { vigente: 'Vigente', futuro: 'Futuro', vencido: 'Vencido' };
 const SITS: Array<[string, string]> = [['vigente', 'Vigentes'], ['futuro', 'Futuros'], ['vencido', 'Vencidos']];
+const pct1 = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const numBr = (v: string) => Number(v.replace(/\./g, '').replace(',', '.'));
 
 /** Impacto do DAF de uma linha: buffer sem DAF (fator 1) contra o buffer com o fator da linha. */
@@ -51,6 +52,16 @@ export function Daf({ ctx }: { ctx: Ctx }) {
     }
     return t;
   }, [view]);
+  /** Referência: todos os itens da rodada no filtro em tela (planejador, unidade, desacoplamento, busca), a custo. */
+  const ref = useMemo(() => {
+    const t = { tog: 0, medio: 0, adu: 0 };
+    for (const r of ctx.rows) {
+      if (r.err || !(r.pu > 0) || !f.match(r)) continue;
+      t.tog += r.tog * r.pu; t.medio += (r.tor + (r.tog - r.toy) / 2) * r.pu; t.adu += r.adu * r.pu;
+    }
+    return t;
+  }, [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
+  const pc = (v: number, base: number) => (base > 0 ? `${v >= 0 ? '+' : '−'}${pct1.format(Math.abs(v) / base)}` : '·');
   const cnt = { vigente: 0, futuro: 0, vencido: 0 } as Record<string, number>;
   for (const x of list) cnt[dafSituacao(x, dia)]++;
 
@@ -89,6 +100,11 @@ export function Daf({ ctx }: { ctx: Ctx }) {
             <div><span>No estoque médio</span><b title={brl0.format(tot.medio)}>{money(tot.medio)}</b><small>vermelho + verde/2</small></div>
             <div><span>No ADU (consumo diário)</span><b title={brl0.format(tot.adu)}>{money(tot.adu)}</b><small>por dia, a custo</small></div>
           </div>
+          <div class="vref">
+              <div><b>{pc(tot.tog, ref.tog)}</b>do TOG total do filtro ({brlC.format(ref.tog)})</div>
+              <div><b>{pc(tot.medio, ref.medio)}</b>do estoque médio total do filtro ({brlC.format(ref.medio)})</div>
+              <div><b>{pc(tot.adu, ref.adu)}</b>do ADU total do filtro ({brlC.format(ref.adu)}/dia)</div>
+            </div>
         </div>
       </div>
       <div class="filters">
