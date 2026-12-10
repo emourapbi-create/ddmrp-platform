@@ -40,6 +40,8 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState('');
   const [aberto, setAberto] = useState('');
+  const [recusa, setRecusa] = useState('');
+  const [mot, setMot] = useState('');
 
   const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const counts = useMemo(() => {
@@ -158,12 +160,25 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
                 <td class="n"><Atraso r={r} /></td>
                 <td class="n">{otog(r) > 0 ? <><b class="exc" title={nf0.format(otog(r))}>+{nc(otog(r))}</b>{r.pu > 0 && <div class="note" title={brl0.format(otog(r) * r.pu)}>{brlC.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
-                <td class="act">{s === 'pendente' && ctx.canDecide
-                  ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
-                  : null}<Mais on={on} onClick={() => setAberto(on ? '' : r.m)} /></td>
+                <td class="act">{s === 'pendente' && ctx.canDecide && <>
+                  <button type="button" class="ico ok" disabled={!!busy} title="Aprovar a sugestão" aria-label={`Aprovar ${cod(r.m)}`} onClick={() => run(() => approve([r]))}>✓</button>
+                  <button type="button" class="ico no" disabled={!!busy} title="Recusar (pede o motivo)" aria-label={`Recusar ${cod(r.m)}`} aria-expanded={recusa === r.m} onClick={() => { setRecusa(recusa === r.m ? '' : r.m); setMot(''); }}>✗</button>
+                </>}<Mais on={on} onClick={() => setAberto(on ? '' : r.m)} /></td>
               </tr>
             );
-            return on ? [tr, <tr class="det"><td colSpan={ctx.canDecide ? 12 : 11}><OrdensItem r={r} hoje={ctx.runId} /></td></tr>] : [tr];
+            const cols = ctx.canDecide ? 12 : 11;
+            const out = [tr];
+            if (recusa === r.m) out.push(
+              <tr class="det rec"><td colSpan={cols}>
+                <form class="recusa" onSubmit={(e) => { e.preventDefault(); if (!mot.trim()) return; run(async () => { await ctx.decide({ m: r.m, st: 'recusada', q: 0, de: '', sug: r.sug, mot: mot.trim(), by: ctx.me, at: new Date().toISOString() }); setRecusa(''); setMot(''); }); }}>
+                  <label class="l" for={`mot-${r.m}`}>Motivo da recusa de {cod(r.m)}</label>
+                  <input id={`mot-${r.m}`} value={mot} onInput={(e) => setMot((e.target as HTMLInputElement).value)} placeholder="Ex.: item em descontinuação" ref={(el) => { if (el && !mot && document.activeElement !== el) el.focus(); }} />
+                  <button type="submit" class="danger" disabled={!mot.trim() || !!busy}>Recusar</button>
+                  <button type="button" onClick={() => setRecusa('')}>Cancelar</button>
+                </form>
+              </td></tr>);
+            if (on) out.push(<tr class="det"><td colSpan={cols}><OrdensItem r={r} hoje={ctx.runId} /></td></tr>);
+            return out;
           }) : <tr><td colSpan={12} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
         </tbody>
       </table></div>
