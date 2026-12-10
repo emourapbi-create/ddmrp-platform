@@ -126,11 +126,17 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       </div>
       {ctx.notice && <p class="note">{ctx.notice}</p>}
 
-      <div class="scroll"><table class="plan">
+      <div class="scroll"><table class="plan fixo">
+        <colgroup>
+          {ctx.canDecide && <col style={{ width: '34px' }} />}
+          <col style={{ width: '19%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
+          <col style={{ width: '10%' }} /><col style={{ width: '12%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} />
+          <col style={{ width: '7.5%' }} /><col style={{ width: '9%' }} /><col style={{ width: '82px' }} />
+        </colgroup>
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacoplamento')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.map((r) => {
@@ -145,11 +151,11 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 </td>
                 <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
-                <td><BufferBar r={r} />{r.tog > 0 && <div class="note num">TOG {nf0.format(r.tog)} · ADU {nf.format(r.adu)}</div>}</td>
-                <td class="n">{r.tog > 0 ? <><b>{nf0.format(r.fl)}</b><div class="note">{nf0.format(r.est)} est.</div><div class="note">+ {nf0.format(r.ab)} NIP</div></> : ''}</td>
+                <td><BufferBar r={r} />{r.tog > 0 && <><div class="note num">TOG {nc(r.tog)}</div><div class="note num">ADU {nc(r.adu, 1)}</div></>}</td>
+                <td class="n">{r.tog > 0 ? <><b title={nf0.format(r.fl)}>{nc(r.fl)}</b><div class="note">{nc(r.est)} est.</div><div class="note">+ {nc(r.ab)} NIP</div></> : ''}</td>
                 <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
                 <td class="n"><Atraso r={r} /></td>
-                <td class="n">{otog(r) > 0 ? <><b class="exc">+{nf0.format(otog(r))}</b>{r.pu > 0 && <div class="note">{brl0.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
+                <td class="n">{otog(r) > 0 ? <><b class="exc" title={nf0.format(otog(r))}>+{nc(otog(r))}</b>{r.pu > 0 && <div class="note" title={brl0.format(otog(r) * r.pu)}>{brlC.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide
                   ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
                   : null}</td>
@@ -169,6 +175,10 @@ const ZORD: Record<string, number> = { VERMELHO: 0, AMARELO: 1, VERDE: 2, EXCESS
 const camadaOrd = (r: AppRow) => (r.err || !(r.tog > 0) ? 9 : ZORD[r.z] ?? 8);
 /** Excesso sobre o topo do verde (OTOG): fluxo líquido acima do TOG. */
 const otog = (r: AppRow) => (r.tog > 0 && r.fl > r.tog ? r.fl - r.tog : 0);
+const cmp = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+/** Números grandes compactos (1,3 mi; 165 mil) para caber na coluna; o valor exato fica na dica. */
+const nc = (x: number, dec = 0) => (Math.abs(x) >= 100_000 ? cmp.format(x) : dec ? nf.format(x) : nf0.format(x));
+const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
 const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
 /** Atraso do disparo em dias: fluxo líquido abaixo do TOY, sobre a ADU. */
