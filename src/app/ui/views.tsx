@@ -26,12 +26,12 @@ function useFilters(prefix: string, ctx: Ctx) {
 /* ---------------- Planejamento ---------------- */
 
 type Sit = 'pendente' | 'ordens' | 'decididas' | 'recusada' | 'todos';
-const SITS: Array<[Sit, string]> = [['pendente', 'Ordens pendentes'], ['ordens', 'Todas as ordens'], ['decididas', 'Aprovadas e ajustadas'], ['recusada', 'Recusadas'], ['todos', 'Todos os itens']];
+const SITS: Array<[Sit, string]> = [['todos', 'Todos os itens'], ['ordens', 'Só itens com disparo'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
   const [z, setZ] = useState('');
-  const [sit, setSit] = useState<Sit>('pendente');
+  const [sit, setSit] = useState<Sit>('todos');
   const [sortK, setSortK] = useState<SortK>('camada');
   const [sortD, setSortD] = useState(1);
   const [page, setPage] = useState(0);
@@ -94,8 +94,8 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
     <section>
       <div class="kpis">
         {kpi('itens', 'Itens', () => { setZ(''); setSit('todos'); reset(); }, !z && sit === 'todos')}
-        {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); reset(); }, z === zz, zz))}
-        {kpi('pendente', 'Ordens pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
+        {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); setSit('todos'); reset(); }, z === zz && sit === 'todos', zz))}
+        {kpi('pendente', 'Disparos pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
         {kpi('aprovada', 'Aprovadas', () => { setSit('decididas'); reset(); }, sit === 'decididas')}
         {kpi('ajustada', 'Ajustadas', () => { setSit('decididas'); reset(); }, false)}
         {kpi('recusada', 'Recusadas', () => { setSit('recusada'); reset(); }, sit === 'recusada')}
