@@ -9,6 +9,7 @@ import {
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
 } from '../engine';
 import type { OrdensAbertas } from './loaders';
+import { variabilidadeConsumo } from './bigsheet';
 
 export interface PilotInputs {
   hoje: Date;
@@ -22,6 +23,10 @@ export interface PilotInputs {
   ordens?: Map<string, OrdensAbertas>;
   /** Cadastro da plataforma: perfis base, por planejador e parâmetros alterados por item. */
   master?: MasterData;
+  /** Consumo real diário por material (consumo.xlsx, saída = positivo): base da variabilidade (CV de 90 dias corridos). */
+  consumo?: Map<string, Map<string, number>>;
+  /** Janela da variabilidade pelo consumo, em dias corridos até a véspera da data de referência (padrão 90). */
+  diasConsumo?: number;
 }
 
 export interface PilotRow extends BufferResult {
@@ -45,6 +50,10 @@ export interface PilotRow extends BufferResult {
   nipsLista: Array<{ n: string; d: string; q: number }>;
   /** Quantidade com data de entrega antes da data de referência (NIPs, OPs, OCs); OP/OC null sem relatórios de ordens. */
   atrasos: { nip: number; op: number | null; oc: number | null };
+  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias) ou carteira (sem consumo no período / sem arquivo). */
+  varOrigem: 'consumo' | 'carteira';
+  /** Média e desvio diários do consumo real na janela (null sem arquivo de consumo). */
+  consumo: { media: number; desvio: number } | null;
   erro?: string;
 }
 
@@ -64,6 +73,9 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
   const horizontes = new Map<string, string[]>();
   // O horizonte do ADU começa no dia seguinte à data de referência: a carteira do próprio dia não entra (igual ao modelo de referência).
   const inicioAdu = new Date(inp.hoje.getTime() + 86_400_000);
+  // Variabilidade pelo consumo real: últimos N dias corridos antes da data de referência (V3, BR-ITEM-027/030).
+  const nCons = inp.diasConsumo ?? 90;
+  const diasCons = Array.from({ length: nCons }, (_, k) => new Date(inp.hoje.getTime() - (nCons - k) * 86_400_000).toISOString().slice(0, 10));
 
   const out: PilotRow[] = [];
   for (const it0 of itens) {
@@ -88,19 +100,23 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
       ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
       nipsLista: (nipsLista.get(it.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
-      atrasos: { nip: 0, op: null as number | null, oc: null as number | null } };
+      atrasos: { nip: 0, op: null as number | null, oc: null as number | null },
+      varOrigem: 'carteira' as 'consumo' | 'carteira', consumo: null as { media: number; desvio: number } | null };
     const ol = base.ordens?.lista ?? [];
     base.atrasos = {
       nip: base.nipsLista.reduce((s, x) => s + (atrasada(x.d) ? x.q : 0), 0),
       op: base.ordens ? ol.reduce((s, x) => s + (x.k === 'OP' && atrasada(x.d) ? x.q : 0), 0) : null,
       oc: base.ordens ? ol.reduce((s, x) => s + (x.k === 'OC' && atrasada(x.d) ? x.q : 0), 0) : null,
     };
+    const vc = inp.consumo ? variabilidadeConsumo(inp.consumo.get(it.material), diasCons) : null;
+    const varOrigem: 'consumo' | 'carteira' = vc && vc.cv != null ? 'consumo' : 'carteira';
+    base.varOrigem = varOrigem; base.consumo = vc && { media: vc.media, desvio: vc.desvio };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
       ltFab: it.ltFab, ltNest: it.ltNest, ltTerc: it.ltTerc, cicloDdmrp: it.cicloDdmrp, tem: it.tem, pep: it.pep, ltPmp: it.ltPmp,
       moq: it.moq, loteMultiplo: it.loteMultiplo, cicloDesejado: it.cicloDesejado,
-      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf,
+      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: varOrigem === 'consumo' ? vc!.cv! : undefined,
       estoque: e, ordensAbertas: n, demandaQualificada: 0,
     }, g);
     out.push({ ...b, ...base });

@@ -25,6 +25,8 @@ export interface AppRow {
   lt: number[];
   /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H); taxa de variabilidade. */
   pf: number[]; tx: number;
+  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'd' = carteira (sem consumo no período). cm = [média, desvio] diários do consumo. */
+  vo?: 'c' | 'd'; cm?: [number, number] | null;
   /** Custo unitário (R$ por UMB); 0 = sem custo. */
   pu: number;
   /** Saldo de OPs (total e só DDMRP) e de OCs abertas; null = relatórios de ordens não informados na carga. */
@@ -99,7 +101,7 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null, pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
     na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),
     od: [
       ...(r.nipsLista ?? []).map((x) => ['N', x.n, x.d, r2(x.q), ''] as [string, string, string, number, string]),

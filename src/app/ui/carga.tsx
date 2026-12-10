@@ -4,7 +4,7 @@ import { ZL, ZONES, fd, nf0, today } from './parts';
 
 export const NEED: Array<[string, string]> = [
   ['cadastro', 'cadastro.xlsx'], ['demanda', 'demanda.xlsx'], ['estrutura', 'estrutura.xlsx'], ['estoque', 'estoque.xlsx'],
-  ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'],
+  ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'], ['consumo', 'consumo.xlsx'],
 ];
 /** Opcionais: sem eles o cálculo roda, mas as análises em valor ficam zeradas. */
 export const OPT: Array<[string, string]> = [['ops', 'ops.xlsx'], ['ocs', 'ocs.xlsx']];
@@ -106,7 +106,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
         <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
         <p class="note">Perfis de buffer e parâmetros alterados dos itens vêm dos Cadastros da aplicação.</p>
         {!temPerfis && <p class="warn">Os perfis de buffer ainda não estão cadastrados: o cálculo não roda sem eles.</p>}
-        <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
+        <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Variabilidade pelo consumo real dos últimos 90 dias (desvio ÷ média; sem consumo no período, usa a carteira). Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
       </div>
     </section>
     </>

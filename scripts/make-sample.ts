@@ -49,6 +49,13 @@ save('demanda.xlsx', cart, 'Data');
 save('estoque.xlsx', items.flatMap((it) => (rnd() < 0.1 ? [] : [{ Material: it.mat, Depósito: 'D001', 'Utilização livre': Math.floor(rnd() * (it.tipo === 'MATERIA-PRIMA' ? 4000 : 300)), 'Controle qualidade': rnd() < 0.1 ? 10 : 0 }])));
 save('kanban lift.xlsx', [{ Material: String(Number(items[2].mat)), 'Qtd.Kanban': 5 }]);
 save('nips.xlsx', items.flatMap((it) => (rnd() < 0.25 ? [{ Material: it.mat, 'Qtd.plan.': 10 + Math.floor(rnd() * 200), 'PlanoNeces.': `DDPMP${60000 + Math.floor(rnd() * 9999)}`, 'Rem/FimBas': day(Math.floor(rnd() * 30) - 10) }] : [])));
+// Consumo real (saídas de estoque, quantidade negativa) nos últimos 100 dias, mais irregular que a carteira.
+const cons: any[] = [];
+for (const it of items) {
+  if (rnd() < 0.1) continue;
+  for (let k = 1; k <= 100; k++) if (rnd() < 0.35) cons.push({ Material: it.mat, 'Tipo de movimento': '261', 'Data de entrada': day(-k), 'Qtd.  UM registro': -(1 + Math.floor(rnd() * rnd() * 120)), 'UM registro': it.umb });
+}
+save('consumo.xlsx', cons, 'Data');
 console.log(`Pasta fictícia em ${dir}: ${N} itens, ${cart.length} linhas de carteira.`);
 // Ordens abertas no SAP (OPs para fabricados, OCs para comprados), para a aderência.
 save('ops.xlsx', items.filter((it) => it.tipo !== 'MATERIA-PRIMA' && rnd() < 0.5).map((it, i) => {

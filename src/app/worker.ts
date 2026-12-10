@@ -22,6 +22,15 @@ self.onmessage = async (ev: MessageEvent) => {
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
       const estoque = P.parseEstoque(f.estoque); const kanban = P.parseKanban(f.kanban); const nips = P.parseNips(f.nips);
+      let consumo: Map<string, Map<string, number>> | undefined;
+      if (f.consumo) {
+        step('Lendo consumo real (arquivo grande, pode levar alguns segundos)');
+        const ate = new Date(hoje.getTime() - 86_400_000).toISOString().slice(0, 10), desde = new Date(hoje.getTime() - 90 * 86_400_000).toISOString().slice(0, 10);
+        const tot = f.consumo.byteLength * 7.5;
+        const c = await P.parseConsumoStream(f.consumo, desde, ate, (n) => step(`Lendo consumo real ${Math.min(99, Math.round(n / tot * 100))}%`));
+        if (c.primeira > desde) post({ type: 'progress', text: `Atenção: o consumo começa em ${c.primeira}, menos de 90 dias.` });
+        consumo = c.porDia;
+      }
       step('Calculando buffers');
       const m = msg.master ?? {};
       if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer cadastrados. Cadastre-os em Cadastros › Perfis de buffer.');
@@ -32,7 +41,7 @@ self.onmessage = async (ev: MessageEvent) => {
         if (f.ops) P.parseOps(f.ops, ordens);
         if (f.ocs) P.parseOcs(f.ocs, ordens);
       }
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens });
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens, consumo });
       post({ type: 'done', rows: rows.map(toAppRow) });
     } else if (msg.type === 'ajustes') {
       // Importação do cadastro de parâmetros dos itens: ajustes.xlsx e/ou custo.xlsx (só o custo dos itens do cadastro).
