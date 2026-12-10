@@ -39,8 +39,16 @@ export interface AppRow {
 export interface Grupo { id: string; nome: string; planejadores: string[]; usuarios: string[] }
 
 /** Cadastros da plataforma guardados no banco. */
-export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[] }
-export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [] });
+/** Limite de cobertura do disparo (dias de consumo) por unidade × ponto de desacoplamento; '' = qualquer. */
+export interface LimiteDias { u: string; t: string; dias: number }
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [] });
+
+/** Limite que vale para o item: unidade × desacoplamento › desacoplamento › unidade › padrão cadastrado › 180. */
+export function limiteDias(lims: LimiteDias[] | undefined, u: string, t: string): number {
+  const f = (uu: string, tt: string) => lims?.find((x) => x.u === uu && x.t === tt && x.dias > 0)?.dias;
+  return f(u, t) ?? f('', t) ?? f(u, '') ?? f('', '') ?? DIAS_MAX;
+}
 
 /** Parâmetros alterados de um item, com quem alterou. */
 export interface ItemEdit extends ItemParams { m: string; by: string; at: string }
@@ -112,15 +120,15 @@ export function ajustaLote(q: number, moq: number, multiplo: number): number {
 }
 
 /** Valida uma decisão antes de gravar. Devolve a mensagem de erro, ou '' se estiver ok. */
-/** Cobertura máxima de um disparo sem justificativa (Eduardo 10/12): acima disso o planejador precisa dar o motivo. */
+/** Cobertura máxima padrão de um disparo sem justificativa (Eduardo 10/12); ajustável em Cadastros (cfg/limites). */
 export const DIAS_MAX = 180;
 /** Dias de consumo que uma quantidade cobre (pela ADU); sem ADU = infinito. */
 export const diasCobertura = (q: number, adu: number) => (q > 0 ? (adu > 0 ? q / adu : Infinity) : 0);
-export const disparoLongo = (q: number, adu: number) => diasCobertura(q, adu) > DIAS_MAX;
+export const disparoLongo = (q: number, adu: number, lim = DIAS_MAX) => diasCobertura(q, adu) > lim;
 
-export function validaDecisao(st: Status, q: number, de: string, mot: string, hoje: string, adu?: number): string {
+export function validaDecisao(st: Status, q: number, de: string, mot: string, hoje: string, adu?: number, lim = DIAS_MAX): string {
   if (st === 'recusada') return mot.trim() ? '' : 'Diga o motivo da recusa.';
-  if (adu != null && disparoLongo(q, adu) && !mot.trim()) return `O disparo cobre mais de ${DIAS_MAX} dias de consumo: diga o motivo para aprovar.`;
+  if (adu != null && disparoLongo(q, adu, lim) && !mot.trim()) return `O disparo cobre mais de ${lim} dias de consumo: diga o motivo para aprovar.`;
   if (!(q > 0)) return 'A quantidade precisa ser maior que zero.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(de)) return 'Informe a data de entrega.';
   if (de < hoje) return 'A data de entrega não pode ser anterior à data da rodada.';

@@ -23,6 +23,8 @@ export interface Ctx {
   items: Map<string, ItemEdit>;
   /** Planejadores MRP dos grupos do usuário (vazio = sem grupo). */
   meus: Set<string>;
+  /** Limite de cobertura do disparo (dias de consumo) que vale para o item. */
+  limite: (r: AppRow) => number;
   canEditItem: (r: AppRow) => boolean;
   saveItem: (e: ItemEdit) => Promise<void>;
   clearItem: (m: string) => Promise<void>;

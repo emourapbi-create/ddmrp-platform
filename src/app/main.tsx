@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { cargaAprovadas, emptyConfig, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
+import { cargaAprovadas, emptyConfig, limiteDias, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 import { DbStore, MemoryStore, type Store } from './store';
 import type { Ctx } from './ui/ctx';
 import { Carga, ExportaSap } from './ui/carga';
@@ -192,6 +192,7 @@ function App() {
   const meus = useMemo(() => planejadoresDo(me, config.grupos), [me, config.grupos]);
   const ctx: Ctx = {
     config, items, meus,
+    limite: (r) => limiteDias(config.limites, r.u, r.t),
     canEditItem: (r) => canDecide && (canPublish || !config.grupos.length || meus.has(r.pl)),
     saveItem: (e) => store!.setItem(e), clearItem: (m) => store!.clearItem(m),
     saveConfig: (k, rows) => store!.saveConfig(k, rows),

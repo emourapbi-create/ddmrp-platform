@@ -1,6 +1,6 @@
 import { OrdensItem } from './ordens';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DIAS_MAX, ajustaLote, diasCobertura, disparoLongo, validaDecisao, type AppRow, type Decision, type ItemEdit, type Status } from '../model';
+import { ajustaLote, diasCobertura, disparoLongo, validaDecisao, type AppRow, type Decision, type ItemEdit, type Status } from '../model';
 import { validaPerfil, type FactorProfile, type ItemParams } from '../../engine';
 import { PCOLS } from './cadastros';
 import { BufferBar, cod, StatusTag, ZoneTag, fd, fdt, nf, nf0, pct, situacao } from './parts';
@@ -94,11 +94,12 @@ function DecisionForm({ r, d, ctx }: { r: AppRow; d?: Decision; ctx: Ctx }) {
   const save = async (st: Status) => {
     const qn = st === 'aprovada' ? r.sug : Number(q.replace(',', '.'));
     const den = st === 'aprovada' ? r.de : de;
-    const e = validaDecisao(st, qn, den, mot, ctx.runId, r.adu);
+    const lim = ctx.limite(r);
+    const e = validaDecisao(st, qn, den, mot, ctx.runId, r.adu, lim);
     if (e) { setErr(e); return; }
     setBusy(true); setErr('');
     try {
-      await ctx.decide({ m: r.m, st, q: st === 'recusada' ? 0 : qn, de: st === 'recusada' ? '' : den, sug: r.sug, mot: st === 'aprovada' && !disparoLongo(qn, r.adu) ? '' : mot.trim(), by: ctx.me, at: new Date().toISOString() });
+      await ctx.decide({ m: r.m, st, q: st === 'recusada' ? 0 : qn, de: st === 'recusada' ? '' : den, sug: r.sug, mot: st === 'aprovada' && !disparoLongo(qn, r.adu, lim) ? '' : mot.trim(), by: ctx.me, at: new Date().toISOString() });
     } catch (x: any) { setErr(x.message); } finally { setBusy(false); }
   };
   const undo = async () => { setBusy(true); try { await ctx.undecide(r.m); } catch (x: any) { setErr(x.message); } finally { setBusy(false); } };
@@ -108,7 +109,7 @@ function DecisionForm({ r, d, ctx }: { r: AppRow; d?: Decision; ctx: Ctx }) {
     <section class="decide">
       <h3>Ordem sugerida</h3>
       <p class="big">{nf0.format(r.sug)} {r.umb} <span class="note">para {fd(r.de)} · {Number.isFinite(diasCobertura(r.sug, r.adu)) ? `${nf0.format(diasCobertura(r.sug, r.adu))} dias de consumo` : 'sem consumo (ADU zero)'}</span></p>
-      {disparoLongo(r.sug, r.adu) && <p class="warn">Este disparo cobre mais de {DIAS_MAX} dias de consumo. Para aprovar, informe o motivo.</p>}
+      {disparoLongo(r.sug, r.adu, ctx.limite(r)) && <p class="warn">Este disparo cobre mais de {ctx.limite(r)} dias de consumo. Para aprovar, informe o motivo.</p>}
       {d && (
         <p class="note">
           {d.st === 'recusada' ? 'Recusada' : `${d.st === 'aprovada' ? 'Aprovada' : 'Ajustada para'} ${nf0.format(d.q)} ${r.umb} em ${fd(d.de)}`}
@@ -125,7 +126,7 @@ function DecisionForm({ r, d, ctx }: { r: AppRow; d?: Decision; ctx: Ctx }) {
           {lote > 0 && String(lote) !== q && (r.moq > 0 || r.lm > 0) && (
             <button type="button" class="link" onClick={() => setQ(String(lote))}>Arredondar ao lote: {nf.format(lote)}</button>
           )}
-          <label class="l" for="dm">Motivo (para ajuste, recusa ou disparo acima de 180 dias)</label>
+          <label class="l" for="dm">Motivo (para ajuste, recusa ou disparo acima do limite de dias)</label>
           <input id="dm" value={mot} maxLength={200} onInput={(e) => setMot((e.target as HTMLInputElement).value)} placeholder="Ex.: fornecedor só entrega em lotes de 500" />
           {err && <p class="warn" role="alert">{err}</p>}
           <div class="row">

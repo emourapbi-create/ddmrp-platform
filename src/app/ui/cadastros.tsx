@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FactorProfile } from '../../engine';
 import { Perfis } from './perfis';
-import type { Grupo } from '../model';
+import { DIAS_MAX, limiteDias, type Grupo, type LimiteDias } from '../model';
+import { TIPO_LABEL } from './perfis';
 import type { Ctx } from './ctx';
 import { cod, fdt, nf } from './parts';
 
-type Sec = 'grupos' | 'perfis' | 'itens';
-const SECS: Array<[Sec, string]> = [['perfis', 'Perfis de buffer'], ['grupos', 'Grupos de planejamento'], ['itens', 'Itens alterados']];
+type Sec = 'grupos' | 'perfis' | 'limites' | 'itens';
+const SECS: Array<[Sec, string]> = [['perfis', 'Perfis de buffer'], ['limites', 'Limite de cobertura'], ['grupos', 'Grupos de planejamento'], ['itens', 'Itens alterados']];
 
 /** Colunas do perfil na ordem da planilha: faixas de DLT e de variabilidade com seus fatores. */
 export const PCOLS: Array<[keyof FactorProfile, string, string]> = [
@@ -25,7 +26,7 @@ export function Cadastros({ ctx }: { ctx: Ctx }) {
       <nav class="subtabs" aria-label="Cadastros">
         {SECS.map(([k, l]) => <button type="button" class={sec === k ? 'on' : ''} aria-pressed={sec === k} onClick={() => setSec(k)}>{l}</button>)}
       </nav>
-      {sec === 'grupos' ? <Grupos ctx={ctx} /> : sec === 'perfis' ? <Perfis ctx={ctx} /> : <ItensAlterados ctx={ctx} />}
+      {sec === 'grupos' ? <Grupos ctx={ctx} /> : sec === 'perfis' ? <Perfis ctx={ctx} /> : sec === 'limites' ? <Limites ctx={ctx} /> : <ItensAlterados ctx={ctx} />}
     </section>
   );
 }
@@ -137,6 +138,51 @@ function ItensAlterados({ ctx }: { ctx: Ctx }) {
           }) : <tr><td colSpan={6} class="empty">Nenhum item alterado.</td></tr>}
         </tbody>
       </table></div>
+    </div>
+  );
+}
+
+/* ---------------- limite de cobertura do disparo ---------------- */
+
+/** Dias de consumo acima dos quais um disparo só é aprovado com motivo: padrão, por desacoplamento e por unidade × desacoplamento. */
+function Limites({ ctx }: { ctx: Ctx }) {
+  const sv = useSaver(ctx);
+  const [list, setList] = useState<LimiteDias[]>(ctx.config.limites ?? []);
+  useEffect(() => setList(ctx.config.limites ?? []), [ctx.config.limites]);
+  const us = useMemo(() => [...new Set(ctx.rows.map((r) => r.u).filter(Boolean))].sort(), [ctx.rows]);
+  const ts = useMemo(() => [...new Set([...ctx.rows.map((r) => r.t), ...ctx.config.base.map((b) => b.tipoMaterial)].filter(Boolean))].sort(), [ctx.rows, ctx.config.base]);
+  const get = (u: string, t: string) => list.find((x) => x.u === u && x.t === t)?.dias;
+  const set = (u: string, t: string, v: string) => {
+    const n = Math.round(Number(v.replace(',', '.')));
+    const rest = list.filter((x) => !(x.u === u && x.t === t));
+    setList(v.trim() && n > 0 ? [...rest, { u, t, dias: n }] : rest);
+  };
+  const dirty = JSON.stringify([...list].sort((a, b) => (a.u + a.t).localeCompare(b.u + b.t))) !== JSON.stringify([...(ctx.config.limites ?? [])].sort((a, b) => (a.u + a.t).localeCompare(b.u + b.t)));
+  const cell = (u: string, t: string, label: string) => (
+    <input type="number" min={1} step={1} inputMode="numeric" aria-label={label} disabled={sv.ro} value={get(u, t) ?? ''}
+      placeholder={String(limiteDias(list.filter((x) => !(x.u === u && x.t === t)), u, t))} onInput={(e) => set(u, t, (e.target as HTMLInputElement).value)} />
+  );
+  return (
+    <div>
+      <p class="note">Um disparo que cobre mais dias de consumo (quantidade ÷ ADU) do que o limite aparece em alerta no Planejamento e só pode ser aprovado com motivo.
+        Vale o valor mais específico: unidade × desacoplamento, depois desacoplamento, depois o padrão. Campo vazio herda (o número cinza é o valor que vale).</p>
+      <div class="frm lim0">
+        <div><label class="l" for="limpad">Padrão (dias de consumo)</label>
+          <input id="limpad" type="number" min={1} step={1} inputMode="numeric" disabled={sv.ro} value={get('', '') ?? ''} placeholder={String(DIAS_MAX)} onInput={(e) => set('', '', (e.target as HTMLInputElement).value)} /></div>
+      </div>
+      <div class="scroll"><table class="lims">
+        <thead><tr><th>Unidade</th>{ts.map((t) => <th class="n">{TIPO_LABEL[t] ?? t}</th>)}</tr></thead>
+        <tbody>
+          <tr class="todas"><td>Todas as unidades</td>{ts.map((t) => <td class="n">{cell('', t, `${TIPO_LABEL[t] ?? t}, todas as unidades`)}</td>)}</tr>
+          {us.map((u) => <tr><td>{u}</td>{ts.map((t) => <td class="n">{cell(u, t, `${u}, ${TIPO_LABEL[t] ?? t}`)}</td>)}</tr>)}
+        </tbody>
+      </table></div>
+      {!us.length && <p class="note">As unidades aparecem aqui depois da primeira carga do dia.</p>}
+      <div class="row">
+        {!sv.ro && <button type="button" class="primary" disabled={!dirty || sv.busy} onClick={() => sv.run(() => ctx.saveConfig('limites', list))}>Salvar limites</button>}
+        {!sv.ro && dirty && <button type="button" onClick={() => setList(ctx.config.limites ?? [])}>Descartar</button>}
+        <span class="note" role="status">{sv.ro ? 'Só editores alteram os limites.' : sv.msg}</span>
+      </div>
     </div>
   );
 }

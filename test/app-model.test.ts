@@ -153,3 +153,15 @@ describe('disparo acima de 180 dias', () => {
     expect(vd('aprovada', 1000, '2026-12-20', '', '2026-12-10', 10)).toBe('');
   });
 });
+
+import { limiteDias } from '../src/app/model';
+describe('limite de cobertura por categoria', () => {
+  it('unidade × desacoplamento › desacoplamento › unidade › padrão › 180', () => {
+    const l = [{ u: '', t: '', dias: 120 }, { u: '', t: 'MP', dias: 90 }, { u: 'Agr', t: 'MP', dias: 60 }, { u: 'Agr', t: '', dias: 100 }];
+    expect(limiteDias(l, 'Agr', 'MP')).toBe(60);
+    expect(limiteDias(l, 'Aut', 'MP')).toBe(90);
+    expect(limiteDias(l, 'Agr', 'PA')).toBe(100);
+    expect(limiteDias(l, 'Aut', 'PA')).toBe(120);
+    expect(limiteDias([], 'Aut', 'PA')).toBe(180);
+  });
+});
