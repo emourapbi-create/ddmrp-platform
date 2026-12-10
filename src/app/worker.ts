@@ -53,6 +53,11 @@ self.onmessage = async (ev: MessageEvent) => {
         custo = mats.map((m) => [m, Math.round((c.get(m) ?? 0) * 1e4) / 1e4]);
       }
       post({ type: 'done', rows, custo });
+    } else if (msg.type === 'terc') {
+      // tercerizados.xlsx: Material com SuE 30 (subcontratação). Marca o item do cadastro cujo código está na lista.
+      const lista = new Set(P.readSheet(msg.file).map((r: any) => String(r.Material ?? '').trim()).filter(Boolean));
+      const mats: string[] = msg.materiais ?? [];
+      post({ type: 'done', lista: lista.size, terc: mats.filter((m) => lista.has(m)) });
     } else if (msg.type === 'calendario') {
       post({ type: 'done', rows: [...P.parseCalendario(msg.file)].sort().map((d) => ({ d })) });
     } else if (msg.type === 'daf') {

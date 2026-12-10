@@ -419,12 +419,17 @@ export interface AjusteCad {
   diasDem: number; tipoDia: 'CORRIDO' | 'UTIL';
   /** Custo standard por UMB (custo.xlsx: Prç.standard ÷ por); 0 = sem custo. */
   pu?: number;
+  /** Terceirizado (tercerizados.xlsx, SuE 30 = subcontratação): o código do item está na lista. */
+  terc?: boolean;
 }
 export interface AjustesMeta { n: number; chunks: number; at: string; by: string }
-/** Linha compacta para o banco: [m, d, calc, ltFab, ltNest, ltTerc, cicloDdmrp, ltPmp, cicloDes, diasDem, tipoDia (C/U), custo]. */
-export const ajPack = (a: AjusteCad): Array<string | number> => [a.m, a.d ?? '', a.calc, a.ltFab, a.ltNest, a.ltTerc, a.cicloDdmrp, a.ltPmp, a.cicloDes, a.diasDem, a.tipoDia === 'CORRIDO' ? 'C' : 'U', a.pu ?? 0];
+/** Linha compacta para o banco: [m, d, calc, ltFab, ltNest, ltTerc, cicloDdmrp, ltPmp, cicloDes, diasDem, tipoDia (C/U), custo, terceirizado (1/0)]. */
+export const ajPack = (a: AjusteCad): Array<string | number> => [a.m, a.d ?? '', a.calc, a.ltFab, a.ltNest, a.ltTerc, a.cicloDdmrp, a.ltPmp, a.cicloDes, a.diasDem, a.tipoDia === 'CORRIDO' ? 'C' : 'U', a.pu ?? 0, a.terc ? 1 : 0];
 export const ajUnpack = (x: any[]): AjusteCad => ({ m: String(x[0]), ...(x[1] ? { d: String(x[1]) } : {}), calc: String(x[2]), ltFab: +x[3] || 0, ltNest: +x[4] || 0, ltTerc: +x[5] || 0,
-  cicloDdmrp: +x[6] || 0, ltPmp: +x[7] || 0, cicloDes: +x[8] || 0, diasDem: +x[9] || 0, tipoDia: x[10] === 'C' ? 'CORRIDO' : 'UTIL', ...(+x[11] > 0 ? { pu: +x[11] } : {}) });
+  cicloDdmrp: +x[6] || 0, ltPmp: +x[7] || 0, cicloDes: +x[8] || 0, diasDem: +x[9] || 0, tipoDia: x[10] === 'C' ? 'CORRIDO' : 'UTIL', ...(+x[11] > 0 ? { pu: +x[11] } : {}), ...(x[12] ? { terc: true } : {}) });
 /** Para o motor (AjusteRow). */
 export const ajToEngine = (a: AjusteCad) => ({ material: a.m, calcular: a.calc, ltFab: a.ltFab, ltNest: a.ltNest, ltTerc: a.ltTerc, cicloDdmrp: a.cicloDdmrp,
   cicloDesejado: a.cicloDes, ltPmp: a.ltPmp, diasDemanda: a.diasDem, tipoDia: a.tipoDia });
+
+/** Terceirizado sem lead time de terceiro: alerta do cadastro (o DLT não inclui o tempo no fornecedor). */
+export const tercSemLt = (a: AjusteCad) => !!a.terc && !(a.ltTerc > 0);

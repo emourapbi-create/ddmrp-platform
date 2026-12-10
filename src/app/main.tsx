@@ -205,6 +205,7 @@ function App() {
       const m = await callWorker({ type: 'ajustes', ajustes: fs.ajustes ? await fs.ajustes.arrayBuffer() : undefined, custo: fs.custo ? await fs.custo.arrayBuffer() : undefined, materiais }, [], onStep);
       return { rows: m.rows, custo: m.custo };
     },
+    lerTerc: async (f, materiais) => { const m = await callWorker({ type: 'terc', file: await f.arrayBuffer(), materiais }); return { lista: m.lista, terc: m.terc }; },
     lerCalendario: async (f) => (await callWorker({ type: 'calendario', file: await f.arrayBuffer() })).rows,
     lerDaf: async (f) => (await callWorker({ type: 'daf', file: await f.arrayBuffer() })).rows,
     searchUsers: async (q) => {

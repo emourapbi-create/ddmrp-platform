@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import type { AjusteCad, AjustesMeta } from '../model';
+import { tercSemLt, type AjusteCad, type AjustesMeta } from '../model';
 import type { Ctx } from './ctx';
 import { useSaver } from './cadastros';
 import { Multi, Pager, cod, fdt, has, nf0, sel as selOf, NONE } from './parts';
@@ -24,6 +24,8 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
   const [carregando, setCarregando] = useState(true);
   const [imp, setImp] = useState<{ rows: AjusteCad[]; aj: boolean; nCusto: number; semCusto: number; nomes: string } | null>(null);
   const [semC, setSemC] = useState(false);
+  const [alertaT, setAlertaT] = useState(false);
+  const [impT, setImpT] = useState<{ rows: AjusteCad[]; lista: number; n: number; nDd: number; alerta: AjusteCad[]; novos: number; saem: number } | null>(null);
   const [q, setQ] = useState(''); const [calc, setCalc] = useState('DDMRP'); const [td, setTd] = useState(''); const [u, setU] = useState('');
   const [page, setPage] = useState(0);
   const [novo, setNovo] = useState<AjusteCad>(vazio());
@@ -35,7 +37,7 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
   const mudou = (a: AjusteCad) => origOf.get(a.m) !== JSON.stringify(a);
   const nMud = useMemo(() => list.filter(mudou).length + Math.max(0, orig.length - list.length), [list, origOf]);
   const dirty = nMud > 0 || list.length !== orig.length;
-  const cnt = useMemo(() => { const c: Record<string, number> = { DDMRP: 0, MRP: 0, PMP: 0, sem: 0 }; for (const a of list) { c[a.calc] = (c[a.calc] ?? 0) + 1; if (a.calc === 'DDMRP' && !(a.pu ?? 0)) c.sem++; } return c; }, [list]);
+  const cnt = useMemo(() => { const c: Record<string, number> = { DDMRP: 0, MRP: 0, PMP: 0, sem: 0, terc: 0, tsl: 0 }; for (const a of list) { c[a.calc] = (c[a.calc] ?? 0) + 1; if (a.calc === 'DDMRP' && !(a.pu ?? 0)) c.sem++; if (a.calc === 'DDMRP' && a.terc) c.terc++; if (a.calc === 'DDMRP' && tercSemLt(a)) c.tsl++; } return c; }, [list]);
   const us = useMemo(() => [...new Set(ctx.rows.map((r) => r.u).filter(Boolean))].sort().map((x) => [x, x] as [string, string]), [ctx.rows]);
 
   const view = useMemo(() => list.map((a, i) => ({ a, i })).filter(({ a }) => {
@@ -43,10 +45,11 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
     if (td && (td === NONE || !selOf(td).includes(a.tipoDia))) return false;
     if (u && !has(u, rowOf.get(a.m)?.u ?? '')) return false;
     if (semC && (a.pu ?? 0) > 0) return false;
+    if (alertaT && !tercSemLt(a)) return false;
     if (!q) return true;
     const t = q.trim().toLowerCase();
     return a.m.toLowerCase().includes(t) || cod(a.m).includes(t.replace(/^0+/, '')) || (a.d ?? rowOf.get(a.m)?.d ?? '').toLowerCase().includes(t);
-  }), [list, q, calc, td, u, rowOf, semC]);
+  }), [list, q, calc, td, u, rowOf, semC, alertaT]);
   const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
   const slice = view.slice(pg * PS, pg * PS + PS);
 
@@ -54,7 +57,7 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
   const num = (v: string) => { const n = Number(v.replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : 0; };
   const salvar = (rows: AjusteCad[], ok: string) => sv.run(async () => {
     await ctx.store.saveAjustes(rows, ctx.me, (d, t) => sv.setMsg(`Gravando ${d} de ${t}…`));
-    await recarrega(); setImp(null);
+    await recarrega(); setImp(null); setImpT(null);
   }, ok);
   /** Lê ajustes.xlsx e/ou custo.xlsx. Só ajustes: troca os parâmetros e mantém os custos salvos. Só custo: atualiza o custo dos itens do cadastro. */
   const ler = (files: File[]) => {
@@ -65,13 +68,26 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
       const puVelho = new Map(orig.map((a) => [a.m, a.pu ?? 0]));
       const puNovo = r.custo ? new Map(r.custo) : null;
       const base = r.rows ?? orig;
-      const rows: AjusteCad[] = base.map((a): AjusteCad => { const pu = puNovo ? puNovo.get(a.m) ?? 0 : puVelho.get(a.m) ?? 0; const { pu: _, ...x } = a; return pu > 0 ? { ...x, pu } : x; });
+      const tercVelho = new Set(orig.filter((a) => a.terc).map((a) => a.m));
+      const rows: AjusteCad[] = base.map((a): AjusteCad => { const pu = puNovo ? puNovo.get(a.m) ?? 0 : puVelho.get(a.m) ?? 0; const { pu: _, terc: _t, ...x } = a; return { ...x, ...(pu > 0 ? { pu } : {}), ...(tercVelho.has(a.m) ? { terc: true } : {}) }; });
       setImp({ rows, aj: !!r.rows, nCusto: puNovo ? rows.filter((a) => (a.pu ?? 0) > 0).length : -1, semCusto: rows.filter((a) => a.calc === 'DDMRP' && !(a.pu ?? 0)).length, nomes: files.map((x) => x.name).join(' e ') });
     }, 'Arquivos lidos. Confira e confirme.');
   };
   const material = (s: string) => {
     const t = s.trim(); const hit = ctx.rows.find((r) => r.m === t || cod(r.m) === t.replace(/^0+(?=\d)/, ''));
     return hit ? hit.m : /^\d+$/.test(t) ? t.padStart(18, '0') : t;
+  };
+  /** Importação à parte do tercerizados.xlsx: marca os terceirizados e alerta os DDMRP sem LT terc. */
+  const lerT = (f?: File | null) => {
+    if (!f) return;
+    sv.run(async () => {
+      const r = await ctx.lerTerc(f, orig.map((a) => a.m));
+      const set = new Set(r.terc);
+      const rows = orig.map((a): AjusteCad => { const { terc: _t, ...x } = a; return set.has(a.m) ? { ...x, terc: true } : x; });
+      const antes = new Set(orig.filter((a) => a.terc).map((a) => a.m));
+      setImpT({ rows, lista: r.lista, n: set.size, nDd: rows.filter((a) => a.terc && a.calc === 'DDMRP').length,
+        alerta: rows.filter((a) => a.calc === 'DDMRP' && tercSemLt(a)), novos: [...set].filter((m) => !antes.has(m)).length, saem: [...antes].filter((m) => !set.has(m)).length });
+    }, 'Lista de terceirizados lida. Confira o alerta e confirme.');
   };
   const jaExiste = !!novo.m.trim() && list.some((a) => a.m === material(novo.m));
   const dlt = (a: AjusteCad) => a.ltFab + a.ltNest + a.ltTerc + a.cicloDdmrp + a.ltPmp;
@@ -80,15 +96,23 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
     <div>
       <p class="note">Parâmetros de cada item: lead times, ciclos, horizonte do ADU, se o item entra no cálculo DDMRP e o custo standard usado em todos os valores em R$. Este cadastro substitui o ajustes.xlsx e o custo.xlsx da carga do dia.
         O DLT do item soma estes lead times com TEM e PEP do cadastro SAP. Ajustes feitos na ficha de um item continuam valendo por cima deste cadastro.</p>
-      <div class="kpis k6">
+      <div class="kpis k7">
         <div class="kpi"><b>{nf0.format(list.length)}</b><span>Itens no cadastro</span></div>
         {CALCS.map(([k]) => <button type="button" class={`kpi ${calc === k ? 'sel' : ''}`} aria-pressed={calc === k} onClick={() => { setCalc(calc === k ? '' : k); setPage(0); }}><b>{nf0.format(cnt[k] ?? 0)}</b><span>{k}</span></button>)}
         <button type="button" class={`kpi ${semC ? 'sel' : ''}`} aria-pressed={semC} onClick={() => { setSemC(!semC); setPage(0); }}><b class={cnt.sem ? 'atr-t' : ''}>{nf0.format(cnt.sem)}</b><span>DDMRP sem custo</span></button>
+        <button type="button" class={`kpi ${alertaT ? 'sel' : ''}`} aria-pressed={alertaT} onClick={() => { setAlertaT(!alertaT); setPage(0); }} title={`${nf0.format(cnt.terc)} itens DDMRP terceirizados`}><b class={cnt.tsl ? 'atr-t' : ''}>{nf0.format(cnt.tsl)}</b><span>Terceirizados sem LT terc.</span></button>
         <div class="kpi"><b class="sm">{meta?.at ? fdt(meta.at) : '·'}</b><span>{meta ? `Atualizado por ${ctx.name(meta.by)}` : 'Sem base importada'}</span></div>
       </div>
       {!sv.ro && <div class="dafimp">
         <label class="btnfile">Atualizar base (ajustes.xlsx e custo.xlsx)<input type="file" multiple accept=".xlsx,.xls" onChange={(e) => { ler([...((e.target as HTMLInputElement).files ?? [])]); (e.target as HTMLInputElement).value = ''; }} /></label>
         <span class="note">Selecione os dois arquivos juntos para sobrepor a base salva. Só o ajustes.xlsx troca os parâmetros e mantém os custos; só o custo.xlsx atualiza o custo standard (Prç.standard ÷ por) dos itens do cadastro.</span>
+        <label class="btnfile">Importar terceirizados (tercerizados.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { lerT((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
+        {impT && <div class="impok">
+          <span><b>{nf0.format(impT.n)}</b> itens do cadastro estão na lista de {nf0.format(impT.lista)} terceirizados ({nf0.format(impT.nDd)} DDMRP; {nf0.format(impT.novos)} novos, {nf0.format(impT.saem)} deixam de ser).
+            {impT.alerta.length > 0 && <><br /><b class="atr-t">Alerta: {nf0.format(impT.alerta.length)} itens DDMRP terceirizados estão com LT terc. zerado</b>, então o DLT não inclui o tempo no terceiro: {impT.alerta.slice(0, 8).map((a) => cod(a.m)).join(', ')}{impT.alerta.length > 8 ? '…' : ''}.</>} Confirmar?</span>
+          <button type="button" class="primary" disabled={sv.busy} onClick={() => salvar(impT.rows, impT.alerta.length ? `Terceirizados atualizados. ${impT.alerta.length} com LT terc. zerado: use o filtro "Terceirizados sem LT terc.".` : 'Terceirizados atualizados.')}>Confirmar terceirizados</button>
+          <button type="button" onClick={() => setImpT(null)}>Cancelar</button>
+        </div>}
         {imp && <div class="impok">
           <span>{imp.nomes}: {imp.aj ? <><b>{nf0.format(imp.rows.length)}</b> itens ({nf0.format(imp.rows.filter((a) => a.calc === 'DDMRP').length)} DDMRP) substituem os {nf0.format(orig.length)} atuais</> : <>parâmetros mantidos</>}
             {imp.nCusto >= 0 ? <>; custo standard para <b>{nf0.format(imp.nCusto)}</b> itens</> : <>; custos salvos mantidos</>}; {nf0.format(imp.semCusto)} DDMRP sem custo. Confirmar?</span>
@@ -104,8 +128,8 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
       </div>
       {carregando ? <p class="empty" role="status">Carregando o cadastro…</p> : <>
         <div class="scroll"><table class="ajt">
-          <colgroup><col style={{ width: '18%' }} /><col style={{ width: '8.5%' }} />{NUMK.map(() => <col />)}<col style={{ width: '5.5%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} />{!sv.ro && <col style={{ width: '40px' }} />}</colgroup>
-          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="LT fab + nest + terc + ciclo DDMRP + LT PMP (sem TEM e PEP do SAP)">Soma LT</th><th class="n" title="Custo standard por unidade (R$)">Custo std</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
+          <colgroup><col style={{ width: '18%' }} /><col style={{ width: '8.5%' }} />{NUMK.map(() => <col />)}<col style={{ width: '5%' }} /><col style={{ width: '9.5%' }} /><col style={{ width: '4.5%' }} /><col style={{ width: '8%' }} />{!sv.ro && <col style={{ width: '40px' }} />}</colgroup>
+          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="LT fab + nest + terc + ciclo DDMRP + LT PMP (sem TEM e PEP do SAP)">Soma LT</th><th class="n" title="Custo standard por unidade (R$)">Custo std</th><th title="Terceirizado (tercerizados.xlsx)">Terc.</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
           <tbody>
             {slice.length ? slice.map(({ a, i }) => {
               const r = rowOf.get(a.m);
@@ -114,15 +138,16 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
                   <td class="it"><div class="it1">{r ? <button type="button" class="link" onClick={() => ctx.open(a.m)}>{cod(a.m)}</button> : cod(a.m)}</div>
                     <div class="it2" title={a.d ?? r?.d}>{r?.u && <b class="un">{r.u} · </b>}{a.d ?? r?.d ?? ''}</div></td>
                   <td>{sv.ro ? a.calc : <select aria-label={`Calcular ${cod(a.m)}`} value={a.calc} onChange={(e) => upd(i, { calc: (e.target as HTMLSelectElement).value })}>{CALCS.map(([k, l]) => <option value={k}>{l}</option>)}</select>}</td>
-                  {NUMK.map(([k, l]) => <td class="n">{sv.ro ? nf0.format(a[k] as number) : <input class="qtd" inputMode="decimal" aria-label={`${l} de ${cod(a.m)}`} value={String(a[k])} onChange={(e) => upd(i, { [k]: num((e.target as HTMLInputElement).value) } as any)} />}</td>)}
+                  {NUMK.map(([k, l]) => <td class="n">{sv.ro ? nf0.format(a[k] as number) : <input class={`qtd ${k === 'ltTerc' && tercSemLt(a) ? 'semc' : ''}`} title={k === 'ltTerc' && tercSemLt(a) ? 'Item terceirizado sem lead time de terceiro' : undefined} inputMode="decimal" aria-label={`${l} de ${cod(a.m)}`} value={String(a[k])} onChange={(e) => upd(i, { [k]: num((e.target as HTMLInputElement).value) } as any)} />}</td>)}
                   <td class="n"><b>{nf0.format(dlt(a))}</b></td>
                   <td class="n">{sv.ro ? ((a.pu ?? 0) > 0 ? brl2.format(a.pu!) : <span class="note">sem custo</span>) : <input class={`qtd ${(a.pu ?? 0) > 0 ? '' : 'semc'}`} inputMode="decimal" aria-label={`Custo standard de ${cod(a.m)}`} placeholder="sem custo" value={(a.pu ?? 0) > 0 ? String(a.pu).replace('.', ',') : ''}
                     onChange={(e) => { const n = num((e.target as HTMLInputElement).value); const { pu: _, ...x } = a; setList(list.map((y, j) => (j === i ? (n > 0 ? { ...x, pu: n } : x) : y))); }} />}</td>
+                  <td class="ctr">{sv.ro ? (a.terc ? 'Sim' : '') : <input type="checkbox" aria-label={`${cod(a.m)} terceirizado`} checked={!!a.terc} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const { terc: _t, ...x } = a; setList(list.map((y, j) => (j === i ? (on ? { ...x, terc: true } : x) : y))); }} />}</td>
                   <td>{sv.ro ? (a.tipoDia === 'CORRIDO' ? 'Corridos' : 'Úteis') : <select aria-label={`Tipo de dia de ${cod(a.m)}`} value={a.tipoDia} onChange={(e) => upd(i, { tipoDia: (e.target as HTMLSelectElement).value as any })}>{TIPOS.map(([k, l]) => <option value={k}>{l}</option>)}</select>}</td>
                   {!sv.ro && <td class="act"><button type="button" class="ico no" title="Remover item do cadastro" aria-label={`Remover ${cod(a.m)}`} onClick={() => setList(list.filter((_, j) => j !== i))}>✗</button></td>}
                 </tr>
               );
-            }) : <tr><td colSpan={13} class="empty">{list.length ? 'Nenhum item com esses filtros.' : 'Cadastro vazio. Atualize a base com o ajustes.xlsx e o custo.xlsx.'}</td></tr>}
+            }) : <tr><td colSpan={14} class="empty">{list.length ? 'Nenhum item com esses filtros.' : 'Cadastro vazio. Atualize a base com o ajustes.xlsx e o custo.xlsx.'}</td></tr>}
           </tbody>
         </table></div>
         <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
