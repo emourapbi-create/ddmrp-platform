@@ -110,3 +110,21 @@ describe('índice de aderência', () => {
     expect(i.valor).toBeCloseTo(1 - 20 / 400); expect(i.qtd).toBeCloseTo(1 - 20 / 200);
   });
 });
+
+import { bandaExec, execucao, statusExec } from '../src/app/model';
+describe('execução: banda de estoque', () => {
+  // R = 100, G = 200 → crítico 50, mínimo 100, máximo 200, TOG 300, médio 200
+  const r = (est: number) => row({ tor: 100, toy: 300, tog: 500, est, adu: 10, pu: 2 });
+  it('monta a banda a partir das camadas do planejamento', () => {
+    expect(bandaExec({ tor: 100, toy: 300, tog: 500 })).toEqual({ crit: 50, min: 100, max: 200, tog: 300, medio: 200 });
+  });
+  it('classifica o estoque', () => {
+    expect([0, 40, 80, 150, 250, 400].map((e) => execucao(r(e)).st)).toEqual(['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso']);
+    expect(statusExec(r(150))).toBe(3);
+  });
+  it('% sobre o novo TOG e diferença para o médio em valor', () => {
+    const e = execucao(r(260));
+    expect(e.pct).toBeCloseTo(260 / 300);
+    expect(e.dif).toBe(60); expect(e.valor).toBe(120); expect(e.dias).toBe(6);
+  });
+});

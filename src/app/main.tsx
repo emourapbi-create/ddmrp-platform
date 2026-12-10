@@ -9,7 +9,8 @@ import { Analises } from './ui/analises';
 import { Aderencia } from './ui/aderencia';
 import { ItemDrawer } from './ui/item';
 import { fd, nf0 } from './ui/parts';
-import { Execucao, Historico, Planejamento } from './ui/views';
+import { Historico, Planejamento } from './ui/views';
+import { Execucao } from './ui/execucao';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 

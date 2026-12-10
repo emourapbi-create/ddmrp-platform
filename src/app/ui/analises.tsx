@@ -17,9 +17,9 @@ const ordT = (a: string, b: string) => ((ORDEM_T.indexOf(a) + 99) % 99) - ((ORDE
 
 /** Cores por status, na ordem de ST_PLAN / ST_EXEC (ruptura → sem buffer). */
 const SC_PLAN = ['s-rup', 's-red', 's-yel', 's-grn', 's-blu', 's-gry'];
-const SC_EXEC = ['s-rup', 's-red', 's-yel', 's-grn', 's-blu', 's-gry'];
+const SC_EXEC = ['s-rup', 's-red', 's-yel', 's-grn', 's-yel2', 's-blu', 's-gry'];
 const NOME_PLAN = ['Ruptura', 'Risco', 'Baixo', 'Normal', 'Excesso', 'Sem buffer'];
-const NOME_EXEC = ['Ruptura', 'Crítico', 'Alerta', 'Normal', 'Excesso', 'Sem buffer'];
+const NOME_EXEC = ['Ruptura', 'Crítico', 'Alerta inferior', 'OK', 'Alerta superior', 'Excesso', 'Sem buffer'];
 void ST_PLAN; void ST_EXEC;
 
 type Sub = 'unidades' | 'gerencial' | 'historico' | 'detalhe';
@@ -125,7 +125,7 @@ function Linha({ label, a }: { label: string; a: Agg }) {
       <td class="n">{brlc.format(v.r)}<small>{dd(v.r, v.adu)}</small></td>
       <td class="n">{brlc.format(v.alvo)}<small>{dd(v.alvo, v.adu)}</small></td>
       <td class="n">{brlc.format(v.tog)}<small>{dd(v.tog, v.adu)}</small></td>
-      <td class={`n fx fx-${f}`} title={f === 'ok' ? 'Dentro da faixa ideal' : f === 'acima' ? 'Acima da faixa ideal' : 'Abaixo do estoque de segurança'}>
+      <td class={`n fx fx-${f}`} title={f === 'ok' ? 'Dentro da faixa ideal' : f === 'acima' ? 'Acima da faixa ideal' : 'Abaixo do estoque mínimo (TOR)'}>
         {brlc.format(v.est)}<small>{dd(v.est, v.adu)} · {f === 'ok' ? 'na faixa' : f}</small>
       </td>
     </tr>
@@ -252,13 +252,13 @@ function Historico({ ctx, passa }: { ctx: Ctx; passa: (x: { u: string; t: string
       <p class="note">A visão histórica acumula uma fotografia a cada rodada publicada. {dias.length < 2 ? `Hoje há ${dias.length} dia; o gráfico ganha forma conforme as próximas cargas forem publicadas.` : `${dias.length} dias publicados.`}</p>
       <div class="hgrid">
         <Colunas titulo="Faixa de estoque esperada × estoque atual (R$)" dias={dias}
-          series={[['s-red', 'Vermelho', (a) => a.v.r], ['s-yel', 'Amarelo', (a) => a.v.y], ['s-grn', 'Verde', (a) => a.v.g]]}
+          series={[['s-red', 'Crítico', (a) => a.v.r / 2], ['s-yel', 'Alerta inferior', (a) => a.v.r / 2], ['s-grn', 'Faixa esperada', (a) => a.v.g / 2], ['s-yel2', 'Alerta superior', (a) => a.v.g / 2]]}
           linha={['Estoque', (a) => a.v.est]} fmt={brl1.format} />
         <Colunas titulo="Status do buffer de planejamento (SKUs)" dias={dias}
           series={[4, 3, 2, 1, 0, 5].map((i) => [SC_PLAN[i], NOME_PLAN[i], (a: Agg) => a.sp[i]] as Serie)} fmt={nf0.format} />
         <Colunas titulo="Ordens sugeridas (R$)" dias={dias} series={[['s-blu', 'Ordens sugeridas', (a) => a.v.ordens]]} fmt={brl1.format} />
         <Colunas titulo="Status do buffer de execução (SKUs)" dias={dias}
-          series={[4, 3, 2, 1, 0, 5].map((i) => [SC_EXEC[i], NOME_EXEC[i], (a: Agg) => a.se[i]] as Serie)} fmt={nf0.format} />
+          series={[5, 4, 3, 2, 1, 0, 6].map((i) => [SC_EXEC[i], NOME_EXEC[i], (a: Agg) => a.se[i]] as Serie)} fmt={nf0.format} />
       </div>
     </>
   );

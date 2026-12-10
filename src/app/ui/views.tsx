@@ -1,6 +1,6 @@
 import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
-import { alertaEstoque, atrasoDisparo, type Alerta, type AppRow } from '../model';
+import { atrasoDisparo, type AppRow } from '../model';
 import type { Ctx } from './ctx';
 import {
   BufferBar, Pager, cod, SL, Select, Multi, has, sel as selOf, NONE, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq,
@@ -196,60 +196,6 @@ function Atraso({ r }: { r: AppRow }) {
 function Camada({ r }: { r: AppRow }) {
   if (!(r.tog > 0)) return <span class="note">sem buffer</span>;
   return <span class={`cam z-${r.z}`}><b>{pct(r.pr)}</b>{ZL[r.z] ?? r.z}</span>;
-}
-
-/* ---------------- Execução ---------------- */
-
-const AL: Record<Alerta, string> = { 'SEM ESTOQUE': 'Sem estoque', CRITICO: 'Crítico', 'ABAIXO DO VERMELHO': 'Abaixo do vermelho' };
-const AORD: Alerta[] = ['SEM ESTOQUE', 'CRITICO', 'ABAIXO DO VERMELHO'];
-
-export function Execucao({ ctx }: { ctx: Ctx }) {
-  const f = useFilters('e.', ctx);
-  const [a, setA] = useState('');
-  const [page, setPage] = useState(0);
-  const all = useMemo(() => ctx.rows.flatMap((r) => { const al = alertaEstoque(r); return al && f.match(r) ? [{ r, al }] : []; }), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
-  const counts = Object.fromEntries(AORD.map((x) => [x, all.filter((y) => y.al === x).length]));
-  const view = all.filter((x) => !a || x.al === a).sort((x, y) => AORD.indexOf(x.al) - AORD.indexOf(y.al) || x.r.est / x.r.tor - y.r.est / y.r.tor);
-  const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
-
-  return (
-    <section>
-      <p class="lead">Itens com estoque físico dentro ou abaixo da zona vermelha. Cobre as NIPs abertas e verifique as datas.</p>
-      <div class="kpis k4">
-        <button type="button" class={`kpi ${!a ? 'sel' : ''}`} onClick={() => { setA(''); setPage(0); }}><b>{nf0.format(all.length)}</b><span>Alertas</span></button>
-        {AORD.map((x) => (
-          <button type="button" class={`kpi ${a === x ? 'sel' : ''}`} onClick={() => { setA(a === x ? '' : x); setPage(0); }}>
-            <b>{nf0.format(counts[x])}</b><span><span class={`dot al-${x.replace(/ /g, '-')}`} />{AL[x]}</span>
-          </button>
-        ))}
-      </div>
-      <div class="filters f3">
-        <div><label class="l" for="eq">Buscar material ou descrição</label><input id="eq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
-        {f.plOpts.length > 0 && <Multi id="epl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
-        <Multi id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
-        <Multi id="et" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't')} all="Todos" />
-      </div>
-      <div class="scroll"><table class="plan">
-        <thead><tr><th>Alerta</th><th>Item</th><th class="n">Estoque / vermelho</th><th class="n">NIPs abertas</th><th class="n">ADU · cobertura</th><th>Zona do fluxo</th></tr></thead>
-        <tbody>
-          {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, al }) => (
-            <tr>
-              <td><span class={`alert al-${al.replace(/ /g, '-')}`}>{AL[al]}</span></td>
-              <td class="it">
-                <div class="it2" title={r.d}><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> {r.d}</div>
-                <div class="note">{r.u}{r.pl && ` · ${r.pl}`}</div>
-              </td>
-              <td class="n">{nf.format(r.est)} / {nf.format(r.tor)}<div class="note">{pct(r.est / r.tor)} do vermelho</div></td>
-              <td class="n">{r.ab ? nf.format(r.ab) : <span class="warn">nenhuma</span>}</td>
-              <td class="n">{nf.format(r.adu)}<div class="note">{r.adu > 0 ? `${nf.format(r.est / r.adu)} d de cobertura` : '·'}</div></td>
-              <td><ZoneTag z={r.z} /></td>
-            </tr>
-          )) : <tr><td colSpan={6} class="empty">Nenhum alerta de estoque com esses filtros.</td></tr>}
-        </tbody>
-      </table></div>
-      <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
-    </section>
-  );
 }
 
 /* ---------------- Histórico ---------------- */

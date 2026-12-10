@@ -204,7 +204,7 @@ export function agrupaValor(rows: AppRow[], keys: (r: AppRow) => string[]): Map<
 /** Status do buffer de planejamento (pelo fluxo líquido). */
 export const ST_PLAN = ['RUPTURA', 'RISCO', 'BAIXO', 'NORMAL', 'EXCESSO', 'SEM BUFFER'] as const;
 /** Status do buffer de execução (pelo estoque físico). */
-export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA', 'NORMAL', 'EXCESSO', 'SEM BUFFER'] as const;
+export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA INF', 'OK', 'ALERTA SUP', 'EXCESSO', 'SEM BUFFER'] as const;
 
 export function statusPlan(r: AppRow): number {
   if (r.err || !(r.tog > 0)) return 5;
@@ -214,24 +214,46 @@ export function statusPlan(r: AppRow): number {
   if (r.fl <= r.tog) return 3;
   return 4;
 }
-/** Execução: faixa ideal de estoque físico = vermelho até vermelho + verde. */
 export function statusExec(r: AppRow): number {
-  if (r.err || !(r.tog > 0)) return 5;
+  if (r.err || !(r.tog > 0)) return 6;
+  const b = bandaExec(r);
   if (r.est <= 0) return 0;
-  if (r.est <= r.tor / 2) return 1;
-  if (r.est <= r.tor) return 2;
-  if (r.est <= r.tor + (r.tog - r.toy)) return 3;
-  return 4;
+  if (r.est <= b.crit) return 1;
+  if (r.est <= b.min) return 2;
+  if (r.est <= b.max) return 3;
+  if (r.est <= b.tog) return 4;
+  return 5;
 }
 
-/** Estoque atual frente à faixa ideal (vermelho .. vermelho + verde), em valor. */
-export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g ? 'acima' : 'ok');
+/**
+ * Banda de estoque da execução, a partir das camadas do planejamento (R = vermelho, G = verde):
+ * crítico até R/2, alerta inferior até R (estoque mínimo), faixa ok até R + G/2 (estoque máximo permitido),
+ * alerta superior até R + G (TOG da execução), excesso acima. Estoque médio de orientação = R + G/2.
+ */
+export interface BandaExec { crit: number; min: number; max: number; tog: number; medio: number }
+export function bandaExec(r: { tor: number; toy: number; tog: number }): BandaExec {
+  const R = Math.max(0, r.tor), G = Math.max(0, r.tog - r.toy);
+  return { crit: R / 2, min: R, max: R + G / 2, tog: R + G, medio: R + G / 2 };
+}
+export type StExec = 'ruptura' | 'critico' | 'alertaInf' | 'ok' | 'alertaSup' | 'excesso' | 'sem';
+export const ST_EXEC_KEY: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso', 'sem'];
+/** Execução do item: status, % do TOG de execução, diferença para o estoque médio (qtd e R$). */
+export function execucao(r: AppRow) {
+  const b = bandaExec(r);
+  const st = ST_EXEC_KEY[statusExec(r)];
+  const dif = r.est - b.medio;
+  const pu = r.pu > 0 ? r.pu : 0;
+  return { b, st, pct: b.tog > 0 ? r.est / b.tog : NaN, dif, valor: dif * pu, valorAbs: Math.abs(dif) * pu, dias: r.adu > 0 ? dif / r.adu : null };
+}
+
+/** Estoque atual frente à faixa de execução (R .. R + G/2), em valor. */
+export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g / 2 ? 'acima' : 'ok');
 
 /** Agregado de um conjunto: valores e contagens de status. */
 export interface Agg { v: Valor; sp: number[]; se: number[] }
-export const aggZero = (): Agg => ({ v: valorZero(), sp: [0, 0, 0, 0, 0, 0], se: [0, 0, 0, 0, 0, 0] });
+export const aggZero = (): Agg => ({ v: valorZero(), sp: [0, 0, 0, 0, 0, 0], se: [0, 0, 0, 0, 0, 0, 0] });
 export function somaAgg(a: Agg, b: Agg): Agg {
-  return { v: somaValor(a.v, b.v), sp: a.sp.map((x, i) => x + b.sp[i]), se: a.se.map((x, i) => x + b.se[i]) };
+  return { v: somaValor(a.v, b.v), sp: a.sp.map((x, i) => x + b.sp[i]), se: a.se.map((x, i) => x + (b.se[i] ?? 0)) };
 }
 export function aggItem(r: AppRow): Agg {
   const a = aggZero(); a.v = valorItem(r); a.sp[statusPlan(r)]++; a.se[statusExec(r)]++; return a;
