@@ -1,0 +1,104 @@
+import { useState } from 'preact/hooks';
+import { kpis, type AppRow, type RunMeta } from '../model';
+import { ZL, ZONES, fd, nf0, today } from './parts';
+
+export const NEED: Array<[string, string]> = [
+  ['cadastro', 'cadastro.xlsx'], ['demanda', 'demanda.xlsx'], ['estrutura', 'estrutura.xlsx'], ['estoque', 'estoque.xlsx'],
+  ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'], ['ajustes', 'ajustes.xlsx'], ['grupos', 'parametros_de_grupo.xlsx'],
+  ['daf', 'daf.xlsx'], ['calendario', 'calendario.xlsx'],
+];
+
+/** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
+export function Carga({ shared, runs, compute, publish }: {
+  shared: boolean; runs: RunMeta[];
+  compute: (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => Promise<AppRow[]>;
+  publish: (hoje: string, rows: AppRow[], onStep: (s: string) => void) => Promise<void>;
+}) {
+  const [hoje, setHoje] = useState(today());
+  const [picked, setPicked] = useState<Record<string, File>>({});
+  const [status, setStatus] = useState(''); const [err, setErr] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState<AppRow[] | null>(null);
+  const [over, setOver] = useState(false);
+
+  const take = (list: Iterable<File>) => {
+    const p = { ...picked };
+    for (const f of list) {
+      const n = f.name.toLowerCase();
+      if (n.startsWith('~$')) continue;
+      for (const [k, label] of NEED) if (n === label) p[k] = f;
+    }
+    setPicked(p); setRows(null);
+  };
+  const n = NEED.filter(([k]) => picked[k]).length;
+  const say = (s: string, e = false) => { setStatus(s); setErr(e); };
+
+  const onDrop = async (e: DragEvent) => {
+    e.preventDefault(); setOver(false);
+    const out: File[] = [];
+    const walk = async (en: any): Promise<void> => {
+      if (!en) return;
+      if (en.isFile) out.push(await new Promise<File>((r, j) => en.file(r, j)));
+      else if (en.isDirectory) {
+        const rd = en.createReader(); let b: any[];
+        do { b = await new Promise<any[]>((r, j) => rd.readEntries(r, j)); for (const c of b) await walk(c); } while (b.length);
+      }
+    };
+    const items = [...(e.dataTransfer?.items ?? [])].map((i) => (i as any).webkitGetAsEntry?.());
+    if (items.some(Boolean)) for (const it of items) await walk(it); else out.push(...(e.dataTransfer?.files ?? []));
+    take(out);
+  };
+
+  const calc = async () => {
+    setBusy(true); setRows(null); const t0 = performance.now();
+    try {
+      const r = await compute(hoje, picked, (s) => say(s + '…'));
+      setRows(r); say(`${nf0.format(r.length)} itens calculados em ${((performance.now() - t0) / 1000).toFixed(0)} s. Confira e publique.`);
+    } catch (e: any) { say('Erro: ' + e.message, true); } finally { setBusy(false); }
+  };
+  const pub = async () => {
+    if (!rows) return;
+    setBusy(true);
+    try { await publish(hoje, rows, (s) => say(s)); setRows(null); say(''); } catch (e: any) { say('Não foi possível publicar: ' + e.message, true); } finally { setBusy(false); }
+  };
+  const k = rows && kpis(rows);
+  const exists = runs.some((r) => r.id === hoje);
+
+  return (
+    <section class="setup">
+      <div class="card">
+        <label class="l" for="ch">Data de referência</label>
+        <input type="date" id="ch" value={hoje} onInput={(e) => { setHoje((e.target as HTMLInputElement).value); setRows(null); }} />
+        <div class={`drop ${over ? 'on' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
+          <p>Arraste a pasta do dia aqui, ou</p>
+          <div class="row c">
+            <label class="btn">Escolher pasta<input type="file" class="hide" {...{ webkitdirectory: '' }} multiple onChange={(e) => take((e.target as HTMLInputElement).files ?? [])} /></label>
+            <label class="btn">Escolher arquivos<input type="file" class="hide" multiple accept=".xlsx,.XLSX,.xlsm" onChange={(e) => take((e.target as HTMLInputElement).files ?? [])} /></label>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" disabled={busy || n < NEED.length} onClick={calc}>Calcular</button>
+          {rows && <button type="button" class="primary" disabled={busy} onClick={pub}>{shared ? 'Publicar para a equipe' : 'Abrir no planejamento'}</button>}
+        </div>
+        <p class={`status ${err ? 'err' : ''}`} role="status" aria-live="polite">
+          {status || (n && n < NEED.length ? `${n} de ${NEED.length} arquivos encontrados.` : n === NEED.length ? 'Todos os arquivos encontrados. Clique em Calcular.' : '')}
+        </p>
+        {rows && exists && <p class="warn">Já existe uma rodada de {fd(hoje)}. Publicar substitui os números; as decisões tomadas ficam e são marcadas se a sugestão mudar.</p>}
+        {k && (
+          <ul class="mini">
+            {ZONES.map((z) => <li><span class={`dot z-${z}`} />{ZL[z]} <b>{nf0.format(k[z])}</b></li>)}
+            <li>Ordens sugeridas <b>{nf0.format(k.ordens)}</b></li>
+          </ul>
+        )}
+      </div>
+      <div class="card">
+        <label class="l">Arquivos da pasta do dia</label>
+        <ul class="files">
+          {NEED.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label}</li>)}
+        </ul>
+        <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
+        <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
+      </div>
+    </section>
+  );
+}

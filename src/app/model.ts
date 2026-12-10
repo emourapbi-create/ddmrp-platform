@@ -1,0 +1,123 @@
+/**
+ * Modelo da aplicação do planejador: linha compacta do item (como vai para o banco),
+ * decisões sobre as ordens sugeridas, carga SAP só com o que foi aprovado e alertas de execução.
+ * Puro: sem DOM e sem banco, para rodar em teste, no navegador e depois num servidor.
+ */
+import type { PilotRow } from '../pipeline/run';
+
+export type Zona = 'VERMELHO' | 'AMARELO' | 'VERDE' | 'EXCESSO';
+
+/** Linha do item numa rodada. Chaves curtas porque a rodada inteira vai para o banco em blocos. */
+export interface AppRow {
+  m: string; d: string; u: string; t: string; fam: string; umb: string;
+  dlt: number; adu: number; daf: number; hml: string; lms: string;
+  tor: number; toy: number; tog: number;
+  est: number; ab: number; fl: number; pr: number; z: Zona | '';
+  sug: number; de: string;
+  moq: number; lm: number; cd: number; dd: number; td: string;
+  /** Demanda no horizonte do ADU: [dia AAAA-MM-DD, qtd], só dias com demanda. */
+  dm: Array<[string, number]>;
+  err: string;
+}
+
+export type Status = 'aprovada' | 'ajustada' | 'recusada';
+
+/** Decisão do planejador sobre a ordem sugerida de um item numa rodada. */
+export interface Decision {
+  m: string; st: Status;
+  q: number; de: string;   // quantidade e data que vão para o SAP
+  sug: number;             // sugestão vista no momento da decisão (para avisar se a rodada for recalculada)
+  mot: string;             // motivo (obrigatório para recusa e ajuste)
+  by: string; at: string;  // id de quem decidiu e quando (ISO)
+}
+
+/** Resumo de uma rodada (um dia de cálculo publicado). */
+export interface RunMeta {
+  id: string;              // AAAA-MM-DD
+  hoje: string;
+  createdAt: string; by: string;
+  n: number; chunks: number;
+  kpi: Record<Zona, number> & { ordens: number; qtdOrdens: number };
+}
+
+const r2 = (x: number) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : 0);
+
+export function toAppRow(r: PilotRow): AppRow {
+  const it = r.item;
+  return {
+    m: r.material ?? it.material, d: it.descricao, u: it.unidade, t: it.tipoMaterial, fam: it.familia, umb: it.umb,
+    dlt: r2(r.dlt ?? 0), adu: r2(r.aduAjustado ?? 0), daf: r2(r.daf), hml: r.hml ?? '', lms: r.lms ?? '',
+    tor: r2(r.tor ?? 0), toy: r2(r.toy ?? 0), tog: r2(r.tog ?? 0),
+    est: r2(r.estoque), ab: r2(r.nips), fl: r2(r.fluxoLiquido ?? r.estoque + r.nips), pr: r2(r.prioridade ?? 0) , z: (r.zona ?? '') as Zona | '',
+    sug: r.erro ? 0 : Math.max(0, r.nipSugerida ?? 0), de: r.dataEntrega,
+    moq: it.moq, lm: it.loteMultiplo, cd: it.cicloDesejado, dd: r.diasDemanda, td: r.tipoDia,
+    dm: (r.serie ?? []).map(([k, q]) => [k, r2(q)] as [string, number]),
+    err: r.erro ?? '',
+  };
+}
+
+export function kpis(rows: AppRow[]): RunMeta['kpi'] {
+  const k = { VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0, ordens: 0, qtdOrdens: 0 };
+  for (const r of rows) {
+    if (r.z) k[r.z]++;
+    if (r.sug > 0) { k.ordens++; k.qtdOrdens += r.sug; }
+  }
+  return k;
+}
+
+/** Arredonda para o lote múltiplo e respeita o lote mínimo, como a quantidade que o SAP aceitaria. */
+export function ajustaLote(q: number, moq: number, multiplo: number): number {
+  if (!(q > 0)) return 0;
+  let x = Math.max(q, moq || 0);
+  if (multiplo > 0) x = Math.ceil(x / multiplo - 1e-9) * multiplo;
+  return Math.round(x * 1000) / 1000;
+}
+
+/** Valida uma decisão antes de gravar. Devolve a mensagem de erro, ou '' se estiver ok. */
+export function validaDecisao(st: Status, q: number, de: string, mot: string, hoje: string): string {
+  if (st === 'recusada') return mot.trim() ? '' : 'Diga o motivo da recusa.';
+  if (!(q > 0)) return 'A quantidade precisa ser maior que zero.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(de)) return 'Informe a data de entrega.';
+  if (de < hoje) return 'A data de entrega não pode ser anterior à data da rodada.';
+  if (st === 'ajustada' && !mot.trim()) return 'Diga o motivo do ajuste.';
+  return '';
+}
+
+/** Arquivo de carga SAP (layout atual) só com as ordens aprovadas ou ajustadas. */
+export function cargaAprovadas(rows: AppRow[], dec: Map<string, Decision>): { txt: string; linhas: number } {
+  const fmt = (k: string) => `${k.slice(8, 10)}.${k.slice(5, 7)}.${k.slice(0, 4)}`;
+  const lines = ['MATERIAL\tTIPO\tDATA\tQUANTITY\tUOM'];
+  for (const r of rows) {
+    const d = dec.get(r.m);
+    if (!d || d.st === 'recusada' || !(d.q > 0)) continue;
+    lines.push([r.m, '1', fmt(d.de), d.q, r.umb].join('\t'));
+  }
+  return { txt: lines.join('\r\n') + '\r\n', linhas: lines.length - 1 };
+}
+
+export type Alerta = 'SEM ESTOQUE' | 'CRITICO' | 'ABAIXO DO VERMELHO';
+
+/** Alerta de estoque físico (execução): compara o estoque disponível com o vermelho do buffer. */
+export function alertaEstoque(r: AppRow): Alerta | null {
+  if (!(r.tor > 0)) return null;
+  if (r.est <= 0) return 'SEM ESTOQUE';
+  if (r.est <= r.tor / 2) return 'CRITICO';
+  if (r.est <= r.tor) return 'ABAIXO DO VERMELHO';
+  return null;
+}
+
+/** Id de documento seguro para o banco a partir do código do material. */
+export const docId = (m: string) => m.replace(/[^A-Za-z0-9_\-.~:@+]/g, '_') || '_';
+
+/** Divide a rodada em blocos que cabem num documento do banco (limite 256 KiB). */
+export function chunkRows(rows: AppRow[], maxBytes = 200_000): AppRow[][] {
+  const out: AppRow[][] = [];
+  let cur: AppRow[] = [], size = 0;
+  for (const r of rows) {
+    const s = JSON.stringify(r).length + 1;
+    if (cur.length && size + s > maxBytes) { out.push(cur); cur = []; size = 0; }
+    cur.push(r); size += s;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}

@@ -1,0 +1,50 @@
+/// <reference lib="webworker" />
+/** Worker da aplicação: lê os XLSX do dia no navegador, roda o motor e monta o Excel de saída. */
+import * as XLSX from 'xlsx';
+import * as P from '../pipeline';
+import { toAppRow, type AppRow, type Decision } from './model';
+
+const post = (m: any, t?: Transferable[]) => (self as any).postMessage(m, t ?? []);
+
+self.onmessage = async (ev: MessageEvent) => {
+  const msg = ev.data;
+  try {
+    if (msg.type === 'run') {
+      const f = msg.files as Record<string, ArrayBuffer>;
+      const step = (s: string) => post({ type: 'progress', text: s });
+      const hoje = new Date(msg.hoje + 'T00:00:00Z');
+      step('Lendo cadastro e ajustes'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = P.parseAjustes(f.ajustes);
+      step('Lendo parâmetros de grupo, DAF e calendário');
+      const grupos = P.parseGrupos(f.grupos); const daf = P.parseDaf(f.daf); const bloqueados = P.parseCalendario(f.calendario);
+      step('Lendo estrutura'); const estrutura = P.parseEstrutura(f.estrutura);
+      step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
+      step('Lendo estoque, kanban e NIPs');
+      const estoque = P.parseEstoque(f.estoque); const kanban = P.parseKanban(f.kanban); const nips = P.parseNips(f.nips);
+      step('Calculando buffers');
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips });
+      post({ type: 'done', rows: rows.map(toAppRow) });
+    } else if (msg.type === 'xlsx') {
+      const rows = msg.rows as AppRow[];
+      const dec = new Map((msg.decisions as Decision[]).map((d) => [d.m, d]));
+      const names = msg.names as Record<string, string>;
+      const out = rows.map((r) => {
+        const d = dec.get(r.m);
+        return {
+          Material: r.m, Descrição: r.d, Unidade: r.u, Tipo: r.t, Família: r.fam, UMB: r.umb,
+          DLT: r.dlt, 'Dias demanda': r.dd, 'Tipo de dia': r.td, 'ADU ajustado': r.adu, DAF: r.daf, HML: r.hml, LMS: r.lms,
+          TOR: r.tor, TOY: r.toy, TOG: r.tog, Estoque: r.est, NIPs: r.ab, 'Fluxo líquido': r.fl,
+          'Prioridade %': Math.round(r.pr * 1000) / 10, Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '',
+          Decisão: d?.st ?? (r.sug > 0 ? 'pendente' : ''), 'Qtd decidida': d && d.st !== 'recusada' ? d.q : '',
+          'Entrega decidida': d && d.st !== 'recusada' ? d.de : '', Motivo: d?.mot ?? '', 'Decidido por': d ? names[d.by] ?? '' : '',
+          'Decidido em': d?.at ?? '', Erro: r.err,
+        };
+      });
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), 'DDMRP');
+      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+      post({ type: 'file', name: msg.name, data: buf }, [buf]);
+    }
+  } catch (e: any) {
+    post({ type: 'error', text: e?.message ?? String(e) });
+  }
+};

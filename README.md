@@ -45,6 +45,12 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 - A página lê a pasta do dia no navegador (nada sai do computador), mostra o planejamento por prioridade e baixa o TXT de carga e o resultado em XLSX.
 - Data de entrega = DLT-ésimo dia do horizonte do item (parte inteira do DLT, pula bloqueados; úteis se o item é UTIL). Com o ADU antigo, o TXT sai idêntico ao CARGA_SAP_PYTHON de 09/12.
 
+## Aplicação do planejador
+- `src/app/` — aplicação da equipe (Preact): `model.ts` (linha do item, decisões, carga SAP só com aprovadas, alertas de estoque), `store.ts` (banco do artefato ou só na aba), `worker.ts` (motor no navegador) e `ui/` (telas).
+- Telas: Planejamento (fila de ordens por prioridade; aprovar, ajustar ou recusar com motivo, em lote ou na ficha), Execução (estoque físico dentro ou abaixo do vermelho), Histórico (rodadas publicadas) e Carga do dia (só editores: lê a pasta, calcula e publica).
+- Banco: `runs/{dia}` + `runs/{dia}/chunks/{n}` (só editores gravam) e `dec/{dia}/items/{material}` (colaboradores gravam). O banco guarda só ids de quem decidiu; os nomes vêm do perfil.
+- `npm run build:web` gera `dist/ddmrp-app.html`. `npx tsx scripts/make-sample.ts <pasta>` gera uma pasta do dia fictícia para testar.
+
 ## Uso
 ```
 npm install

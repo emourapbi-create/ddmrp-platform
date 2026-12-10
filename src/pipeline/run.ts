@@ -21,6 +21,8 @@ export interface PilotRow extends BufferResult {
   estoque: number; nips: number; daf: number; diasDemanda: number; tipoDia: string;
   /** Data de entrega da NIP: DLT-ésimo dia do horizonte do item (pula bloqueados; úteis se UTIL). */
   dataEntrega: string;
+  /** Demanda diária (carteira + explosão) nos dias do horizonte do ADU, só dias com demanda. */
+  serie: Array<[string, number]>;
   erro?: string;
 }
 
@@ -38,6 +40,8 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const p = resolveDemandParams(it.material, it.tipoMaterial, inp.hoje, cadastroParams, inp.daf);
     const hk = `${p.diasDemanda}|${p.tipoDia}`;
     if (!horizontes.has(hk)) horizontes.set(hk, horizonDays(inp.hoje, p.diasDemanda, inp.bloqueados, p.tipoDia));
+    const byDay = dem.get(it.material);
+    const serie: Array<[string, number]> = byDay ? horizontes.get(hk)!.flatMap((k) => (byDay.get(k) ? [[k, byDay.get(k)!] as [string, number]] : [])) : [];
     const a = inp.aduOverride?.get(it.material)
       ?? (p.diasDemanda > 0 ? (({ adu, desvio }) => ({ adu, desvio }))(aduFromDemand(dem.get(it.material), horizontes.get(hk)!)) : { adu: 0, desvio: 0 });
     const e = est.get(it.material) ?? 0, n = nips.get(it.material) ?? 0;
@@ -46,7 +50,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     if (!horizontes.has(ek)) horizontes.set(ek, horizonDays(inp.hoje, Math.max(1, Math.floor(dltDias)), inp.bloqueados, p.tipoDia));
     const dataEntrega = horizontes.get(ek)!.at(-1)!;
     const g = grupos.get(`${it.unidade}|${it.tipoMaterial}`) ?? grupos.get(`Outros|${it.tipoMaterial}`);
-    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega };
+    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,

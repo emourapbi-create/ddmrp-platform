@@ -1,0 +1,243 @@
+import { useMemo, useState } from 'preact/hooks';
+import { alertaEstoque, type Alerta, type AppRow } from '../model';
+import type { Ctx } from './ctx';
+import {
+  BufferBar, Pager, cod, SL, Select, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq,
+} from './parts';
+
+const PS = 100;
+
+function useFilters(prefix: string) {
+  const [q, setQ] = useState('');
+  const [u, setU0] = useState(remembered(prefix + 'u'));
+  const [t, setT0] = useState(remembered(prefix + 't'));
+  const setU = (v: string) => { setU0(v); remember(prefix + 'u', v); };
+  const setT = (v: string) => { setT0(v); remember(prefix + 't', v); };
+  const match = (r: AppRow) => (!u || r.u === u) && (!t || r.t === t)
+    && (!q || r.m.toLowerCase().includes(q.toLowerCase()) || r.d.toLowerCase().includes(q.toLowerCase()));
+  return { q, setQ, u, setU, t, setT, match };
+}
+
+/* ---------------- Planejamento ---------------- */
+
+type Sit = 'pendente' | 'ordens' | 'decididas' | 'recusada' | 'todos';
+const SITS: Array<[Sit, string]> = [['pendente', 'Ordens pendentes'], ['ordens', 'Todas as ordens'], ['decididas', 'Aprovadas e ajustadas'], ['recusada', 'Recusadas'], ['todos', 'Todos os itens']];
+
+export function Planejamento({ ctx }: { ctx: Ctx }) {
+  const f = useFilters('p.');
+  const [z, setZ] = useState('');
+  const [sit, setSit] = useState<Sit>('pendente');
+  const [sortK, setSortK] = useState<keyof AppRow>('pr');
+  const [sortD, setSortD] = useState(1);
+  const [page, setPage] = useState(0);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState('');
+
+  const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t]);
+  const counts = useMemo(() => {
+    const c = { itens: base.length, VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0, ordens: 0, pendente: 0, aprovada: 0, ajustada: 0, recusada: 0 } as Record<string, number>;
+    for (const r of base) {
+      if (r.z) c[r.z]++;
+      const s = situacao(r, ctx.decisions.get(r.m));
+      if (r.sug > 0) c.ordens++;
+      if (s) c[s]++;
+    }
+    return c;
+  }, [base, ctx.decisions]);
+
+  const view = useMemo(() => {
+    const v = base.filter((r) => {
+      if (z && r.z !== z) return false;
+      const s = situacao(r, ctx.decisions.get(r.m));
+      return sit === 'todos' ? true : sit === 'ordens' ? r.sug > 0 : sit === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === sit;
+    });
+    return v.sort((a, b) => {
+      const x = a[sortK], y = b[sortK];
+      return (typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y))) * sortD;
+    });
+  }, [base, z, sit, sortK, sortD, ctx.decisions]);
+
+  const pages = Math.max(1, Math.ceil(view.length / PS));
+  const pg = Math.min(page, pages - 1);
+  const slice = view.slice(pg * PS, pg * PS + PS);
+  const pendSlice = slice.filter((r) => situacao(r, ctx.decisions.get(r.m)) === 'pendente');
+  const reset = () => { setPage(0); setSel(new Set()); };
+
+  const approve = async (list: AppRow[]) => {
+    let n = 0;
+    for (const r of list) {
+      setBusy(`Aprovando ${++n} de ${list.length}…`);
+      await ctx.decide({ m: r.m, st: 'aprovada', q: r.sug, de: r.de, sug: r.sug, mot: '', by: ctx.me, at: new Date().toISOString() });
+    }
+    setBusy(''); setSel(new Set());
+  };
+  const run = (f: () => Promise<void>) => f().catch((e) => setBusy('Erro: ' + e.message));
+
+  const kpi = (k: string, label: string, onClick: () => void, on: boolean, dot?: string) => (
+    <button type="button" class={`kpi ${on ? 'sel' : ''}`} onClick={onClick} aria-pressed={on}>
+      <b>{nf0.format(counts[k] ?? 0)}</b><span>{dot && <span class={`dot z-${dot}`} />}{label}</span>
+    </button>
+  );
+  const th = (k: keyof AppRow, label: string, n?: boolean) => (
+    <th class={n ? 'n' : ''} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
+    </th>
+  );
+
+  return (
+    <section>
+      <div class="kpis">
+        {kpi('itens', 'Itens', () => { setZ(''); setSit('todos'); reset(); }, !z && sit === 'todos')}
+        {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); reset(); }, z === zz, zz))}
+        {kpi('pendente', 'Ordens pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
+        {kpi('aprovada', 'Aprovadas', () => { setSit('decididas'); reset(); }, sit === 'decididas')}
+        {kpi('ajustada', 'Ajustadas', () => { setSit('decididas'); reset(); }, false)}
+        {kpi('recusada', 'Recusadas', () => { setSit('recusada'); reset(); }, sit === 'recusada')}
+      </div>
+      <div class="filters">
+        <div><label class="l" for="pq">Buscar material ou descrição</label><input id="pq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); reset(); }} /></div>
+        <Select id="pu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); reset(); }} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Select id="pt" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); reset(); }} options={uniq(ctx.rows, 't')} all="Todos" />
+        <Select id="pz" label="Zona" value={z} onChange={(v) => { setZ(v); reset(); }} options={ZONES.map((x) => [x, ZL[x]])} all="Todas" />
+        <Select id="ps" label="Situação" value={sit} onChange={(v) => { setSit(v as Sit); reset(); }} options={SITS} />
+      </div>
+
+      <div class="toolbar">
+        {ctx.canDecide && (
+          <button type="button" class="primary" disabled={!sel.size || !!busy} onClick={() => run(() => approve(view.filter((r) => sel.has(r.m))))}>
+            Aprovar {sel.size ? nf0.format(sel.size) : ''} selecionada{sel.size === 1 ? '' : 's'}
+          </button>
+        )}
+        <span class="note" role="status">{busy}</span>
+        <span class="grow" />
+        <button type="button" onClick={() => run(() => ctx.download('txt'))}>Baixar carga SAP ({nf0.format((counts.aprovada ?? 0) + (counts.ajustada ?? 0))} ordens)</button>
+        <button type="button" onClick={() => run(() => ctx.download('xlsx'))}>Baixar Excel</button>
+      </div>
+      {ctx.notice && <p class="note">{ctx.notice}</p>}
+
+      <div class="scroll"><table>
+        <thead><tr>
+          {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
+            onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
+          <th>Situação</th>{th('m', 'Material')}{th('d', 'Descrição')}{th('u', 'Unidade')}{th('z', 'Zona')}{th('pr', 'Prioridade', true)}
+          <th>Buffer</th>{th('fl', 'Fluxo líquido', true)}{th('tog', 'TOG', true)}{th('adu', 'ADU', true)}{th('sug', 'Sugerida', true)}{th('de', 'Entrega')}<th>Ação</th>
+        </tr></thead>
+        <tbody>
+          {slice.length ? slice.map((r) => {
+            const d = ctx.decisions.get(r.m); const s = situacao(r, d);
+            return (
+              <tr class={s === 'pendente' ? '' : 'done'}>
+                {ctx.canDecide && <td class="ck">{s === 'pendente' && <input type="checkbox" aria-label={`Selecionar ${cod(r.m)}`} checked={sel.has(r.m)}
+                  onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
+                <td><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</td>
+                <td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></td>
+                <td class="desc">{r.d}</td><td>{r.u}</td>
+                <td>{r.err ? <span class="note">{r.err}</span> : <ZoneTag z={r.z} />}</td>
+                <td class="n">{pct(r.pr)}</td><td><BufferBar r={r} /></td>
+                <td class="n">{nf.format(r.fl)}</td><td class="n">{nf.format(r.tog)}</td><td class="n">{nf.format(r.adu)}</td>
+                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}</> : ''}</td>
+                <td>{r.sug > 0 ? fd(d && d.st !== 'recusada' ? d.de : r.de) : ''}</td>
+                <td>{s === 'pendente' && ctx.canDecide
+                  ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
+                  : <button type="button" class="sm" onClick={() => ctx.open(r.m)}>Abrir</button>}</td>
+              </tr>
+            );
+          }) : <tr><td colSpan={14} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
+        </tbody>
+      </table></div>
+      <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
+    </section>
+  );
+}
+
+/* ---------------- Execução ---------------- */
+
+const AL: Record<Alerta, string> = { 'SEM ESTOQUE': 'Sem estoque', CRITICO: 'Crítico', 'ABAIXO DO VERMELHO': 'Abaixo do vermelho' };
+const AORD: Alerta[] = ['SEM ESTOQUE', 'CRITICO', 'ABAIXO DO VERMELHO'];
+
+export function Execucao({ ctx }: { ctx: Ctx }) {
+  const f = useFilters('e.');
+  const [a, setA] = useState('');
+  const [page, setPage] = useState(0);
+  const all = useMemo(() => ctx.rows.flatMap((r) => { const al = alertaEstoque(r); return al && f.match(r) ? [{ r, al }] : []; }), [ctx.rows, f.q, f.u, f.t]);
+  const counts = Object.fromEntries(AORD.map((x) => [x, all.filter((y) => y.al === x).length]));
+  const view = all.filter((x) => !a || x.al === a).sort((x, y) => AORD.indexOf(x.al) - AORD.indexOf(y.al) || x.r.est / x.r.tor - y.r.est / y.r.tor);
+  const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
+
+  return (
+    <section>
+      <p class="lead">Itens com estoque físico dentro ou abaixo da zona vermelha. Cobre as NIPs abertas e verifique as datas.</p>
+      <div class="kpis k4">
+        <button type="button" class={`kpi ${!a ? 'sel' : ''}`} onClick={() => { setA(''); setPage(0); }}><b>{nf0.format(all.length)}</b><span>Alertas</span></button>
+        {AORD.map((x) => (
+          <button type="button" class={`kpi ${a === x ? 'sel' : ''}`} onClick={() => { setA(a === x ? '' : x); setPage(0); }}>
+            <b>{nf0.format(counts[x])}</b><span><span class={`dot al-${x.replace(/ /g, '-')}`} />{AL[x]}</span>
+          </button>
+        ))}
+      </div>
+      <div class="filters f3">
+        <div><label class="l" for="eq">Buscar material ou descrição</label><input id="eq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
+        <Select id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Select id="et" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't')} all="Todos" />
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Alerta</th><th>Material</th><th>Descrição</th><th>Unidade</th><th class="n">Estoque</th><th class="n">TOR</th><th class="n">% do vermelho</th><th class="n">NIPs abertas</th><th class="n">ADU</th><th class="n">Cobertura</th><th>Zona do fluxo</th></tr></thead>
+        <tbody>
+          {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, al }) => (
+            <tr>
+              <td><span class={`alert al-${al.replace(/ /g, '-')}`}>{AL[al]}</span></td>
+              <td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></td>
+              <td class="desc">{r.d}</td><td>{r.u}</td>
+              <td class="n">{nf.format(r.est)}</td><td class="n">{nf.format(r.tor)}</td><td class="n">{pct(r.est / r.tor)}</td>
+              <td class="n">{r.ab ? nf.format(r.ab) : <span class="warn">nenhuma</span>}</td>
+              <td class="n">{nf.format(r.adu)}</td><td class="n">{r.adu > 0 ? `${nf.format(r.est / r.adu)} d` : '·'}</td>
+              <td><ZoneTag z={r.z} /></td>
+            </tr>
+          )) : <tr><td colSpan={11} class="empty">Nenhum alerta de estoque com esses filtros.</td></tr>}
+        </tbody>
+      </table></div>
+      <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
+    </section>
+  );
+}
+
+/* ---------------- Histórico ---------------- */
+
+export function Historico({ ctx, select, remove }: { ctx: Ctx; select: (id: string) => void; remove: (id: string) => Promise<void> }) {
+  const [busy, setBusy] = useState('');
+  const [confirm, setConfirm] = useState('');
+  if (!ctx.runs.length) return <p class="empty">Nenhuma rodada publicada ainda.</p>;
+  return (
+    <section>
+      <p class="lead">Cada rodada é um dia calculado e publicado. As decisões ficam guardadas com a rodada.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Data</th><th class="n">Itens</th><th>Distribuição do fluxo líquido</th><th class="n">Vermelho</th><th class="n">Ordens sugeridas</th><th>Publicada</th><th /></tr></thead>
+        <tbody>
+          {ctx.runs.map((m) => {
+            const tot = ZONES.reduce((a, z) => a + (m.kpi[z] ?? 0), 0) || 1;
+            return (
+              <tr class={m.id === ctx.runId ? 'cur' : ''}>
+                <td><b>{fd(m.hoje)}</b>{m.id === ctx.runId && <span class="note"> · aberta</span>}</td>
+                <td class="n">{nf0.format(m.n)}</td>
+                <td><div class="dist" title={ZONES.map((z) => `${ZL[z]} ${m.kpi[z]}`).join(' · ')}>{ZONES.map((z) => <i class={`z-${z}`} style={{ width: `${(m.kpi[z] / tot) * 100}%` }} />)}</div></td>
+                <td class="n">{pct(m.kpi.VERMELHO / tot)}</td>
+                <td class="n">{nf0.format(m.kpi.ordens)}</td>
+                <td class="note">{ctx.name(m.by)}</td>
+                <td class="row">
+                  {m.id !== ctx.runId && <button type="button" class="sm" onClick={() => select(m.id)}>Abrir</button>}
+                  {ctx.canPublish && (confirm === m.id
+                    ? <><button type="button" class="sm danger" disabled={!!busy} onClick={() => { setBusy('Apagando…'); remove(m.id).then(() => setBusy(''), (e) => setBusy('Erro: ' + e.message)); setConfirm(''); }}>Confirmar</button>
+                      <button type="button" class="sm" onClick={() => setConfirm('')}>Cancelar</button></>
+                    : <button type="button" class="sm" onClick={() => setConfirm(m.id)}>Apagar</button>)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+      <p class="note" role="status">{busy}</p>
+    </section>
+  );
+}
+
+export { SL };

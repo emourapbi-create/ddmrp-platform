@@ -1,0 +1,203 @@
+import { render } from 'preact';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { cargaAprovadas, kpis, type AppRow, type Decision, type RunMeta } from './model';
+import { DbStore, MemoryStore, type Store } from './store';
+import type { Ctx } from './ui/ctx';
+import { Carga } from './ui/carga';
+import { ItemDrawer } from './ui/item';
+import { fd, nf0 } from './ui/parts';
+import { Execucao, Historico, Planejamento } from './ui/views';
+
+declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
+
+type Tab = 'planejamento' | 'execucao' | 'carga' | 'historico';
+const TABS: Array<[Tab, string]> = [['planejamento', 'Planejamento'], ['execucao', 'Execução'], ['historico', 'Histórico'], ['carga', 'Carga do dia']];
+const tabFromHash = (): Tab => (TABS.find(([t]) => location.hash === '#' + t)?.[0] ?? 'planejamento');
+
+/* Worker do motor, criado a partir do código embutido na página. */
+let worker: Worker | null = null;
+function callWorker(msg: any, transfer: Transferable[] = [], onProgress?: (s: string) => void): Promise<any> {
+  if (!worker) {
+    const src = document.getElementById('wsrc')!.textContent!;
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  }
+  const w = worker;
+  return new Promise((res, rej) => {
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'progress') onProgress?.(m.text);
+      else if (m.type === 'error') rej(new Error(m.text));
+      else res(m);
+    };
+    w.onerror = (e) => rej(new Error(e.message || 'falha no cálculo'));
+    w.postMessage(msg, transfer);
+  });
+}
+
+function App() {
+  const [tab, setTab] = useState<Tab>(tabFromHash());
+  const [store, setStore] = useState<Store | null>(null);
+  const [connecting, setConnecting] = useState(true);
+  const [me, setMe] = useState('local');
+  const [canPublish, setCanPublish] = useState(true);
+  const [canDecide, setCanDecide] = useState(true);
+  const [runs, setRuns] = useState<RunMeta[]>([]);
+  const [runId, setRunId] = useState('');
+  const [rows, setRows] = useState<AppRow[]>([]);
+  const [loading, setLoading] = useState('');
+  const [decisions, setDecisions] = useState<Map<string, Decision>>(new Map());
+  const [openM, setOpenM] = useState('');
+  const [notice, setNotice] = useState('');
+  const [names, setNames] = useState<Record<string, string>>({});
+  const caps = useRef<{ user: any; dl: any }>({ user: null, dl: null });
+
+  useEffect(() => {
+    const h = () => setTab(tabFromHash());
+    addEventListener('hashchange', h);
+    return () => removeEventListener('hashchange', h);
+  }, []);
+  const go = (t: Tab) => { location.hash = t; setTab(t); };
+
+  // Conecta ao banco do artefato; sem ele, a aplicação roda só nesta aba.
+  useEffect(() => {
+    const c = window.claude;
+    if (!c?.use) { setStore(new MemoryStore()); setConnecting(false); return; }
+    let settled = false;
+    const t = setTimeout(() => { if (!settled) { setStore((s) => s ?? new MemoryStore()); setConnecting(false); } }, 15000);
+    c.use('downloads').then((d) => { caps.current.dl = d; }, () => {});
+    (async () => {
+      const [db, user] = await Promise.all([c.use('db').catch(() => null), c.use('user').catch(() => null)]);
+      settled = true; clearTimeout(t);
+      caps.current.user = user;
+      if (user) {
+        setMe((await user.id().catch(() => null)) ?? 'local');
+        setCanPublish(!!(await user.canEdit().catch(() => false)));
+        setCanDecide((await user.can('data.write').catch(() => null)) !== false);
+      }
+      if (db) setStore((s) => (!s || !(s as any).dirty ? new DbStore(db) : s));
+      else setStore((s) => s ?? new MemoryStore());
+      setConnecting(false);
+    })();
+    return () => clearTimeout(t);
+  }, []);
+
+  const refreshRuns = async (s: Store, pick?: string) => {
+    const list = await s.listRuns();
+    setRuns(list);
+    setRunId((cur) => pick ?? (list.some((r) => r.id === cur) ? cur : list[0]?.id ?? ''));
+    return list;
+  };
+  useEffect(() => {
+    if (!store) return;
+    refreshRuns(store).catch((e) => setNotice('Não foi possível ler as rodadas: ' + e.message));
+  }, [store]);
+
+  // Carrega a rodada escolhida e assina as decisões dela.
+  useEffect(() => {
+    if (!store || !runId) { setRows([]); setDecisions(new Map()); return; }
+    let on = true;
+    setLoading('Carregando rodada…');
+    store.loadRun(runId, (d, t) => on && setLoading(`Carregando rodada… ${d} de ${t}`))
+      .then((r) => { if (on) { setRows(r); setLoading(''); } }, (e) => on && setLoading('Erro ao carregar: ' + e.message));
+    const un = store.watchDecisions(runId, (d) => on && setDecisions(d), (m) => on && setNotice(m));
+    return () => { on = false; un(); };
+  }, [store, runId]);
+
+  // Nomes de quem decidiu ou publicou (resolvidos a cada vez; o banco guarda só ids).
+  useEffect(() => {
+    const u = caps.current.user;
+    const ids = [...new Set([...[...decisions.values()].map((d) => d.by), ...runs.map((r) => r.by)])].filter((x) => x && x !== 'local' && !(x in names));
+    if (!u || !ids.length) return;
+    u.profiles(ids).then((ps: Record<string, { name?: string }>) => {
+      setNames((n) => ({ ...n, ...Object.fromEntries(ids.map((id) => [id, ps?.[id]?.name || ''])) }));
+    }, () => {});
+  }, [decisions, runs]);
+  const name = (id: string) => (id === me ? 'você' : names[id] || (id === 'local' ? 'você' : 'alguém da equipe'));
+
+  const compute = async (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => {
+    onStep('Carregando arquivos');
+    const bufs: Record<string, ArrayBuffer> = {};
+    for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
+    const m = await callWorker({ type: 'run', hoje, files: bufs }, Object.values(bufs), onStep);
+    return m.rows as AppRow[];
+  };
+  const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
+    if (!store) return;
+    const meta: RunMeta = { id: hoje, hoje, createdAt: new Date().toISOString(), by: me, n: r.length, chunks: 0, kpi: kpis(r) };
+    await store.publishRun(meta, r, (d, t) => onStep(`Publicando ${d} de ${t}…`));
+    (store as any).dirty = true;
+    await refreshRuns(store, hoje);
+    go('planejamento');
+  };
+  const remove = async (id: string) => { if (store) { await store.deleteRun(id); await refreshRuns(store); } };
+
+  const download = async (kind: 'txt' | 'xlsx') => {
+    const dl = caps.current.dl;
+    if (!dl) { setNotice('Downloads indisponíveis nesta visualização. Abra a aplicação no claude.ai para baixar arquivos.'); return; }
+    const stamp = runId.split('-').reverse().join('.');
+    let file: { filename: string; data: string | ArrayBuffer };
+    if (kind === 'txt') {
+      const { txt, linhas } = cargaAprovadas(rows, decisions);
+      if (!linhas) { setNotice('Nenhuma ordem aprovada ou ajustada nesta rodada ainda.'); return; }
+      file = { filename: `CARGA_SAP_DDMRP_${stamp}.txt`, data: txt };
+    } else {
+      setNotice('Gerando Excel…');
+      const m = await callWorker({ type: 'xlsx', name: `DDMRP_${stamp}.xlsx`, rows, decisions: [...decisions.values()], names: Object.fromEntries([...decisions.values()].map((d) => [d.by, name(d.by)])) });
+      file = { filename: m.name, data: m.data };
+    }
+    try { await dl.save(file); setNotice(`${file.filename} salvo.`); }
+    catch (e: any) { setNotice(e?.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar: ' + (e?.message ?? e)); }
+  };
+
+  const ctx: Ctx = {
+    store: store!, runs, runId, rows, decisions, me, canDecide, canPublish, name, notice, download,
+    decide: async (d) => { await store!.setDecision(runId, d); (store as any).dirty = true; },
+    undecide: async (m) => { await store!.clearDecision(runId, m); },
+    open: setOpenM,
+  };
+  const openRow = useMemo(() => rows.find((r) => r.m === openM), [rows, openM]);
+  const cur = runs.find((r) => r.id === runId);
+  const tabs = TABS.filter(([t]) => t !== 'carga' || canPublish);
+
+  return (
+    <>
+      <header class="top">
+        <div class="brand">
+          <h1>DDMRP</h1>
+          <span class="note">{connecting ? 'Conectando…' : store?.shared ? 'Equipe' : 'Só nesta aba'}</span>
+        </div>
+        <nav class="tabs" aria-label="Seções">
+          {tabs.map(([t, l]) => <a href={'#' + t} class={tab === t ? 'on' : ''} aria-current={tab === t ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(t); }}>{l}</a>)}
+        </nav>
+        <div class="runsel">
+          <label class="l" for="run">Rodada</label>
+          <select id="run" value={runId} onChange={(e) => setRunId((e.target as HTMLSelectElement).value)} disabled={!runs.length}>
+            {!runs.length && <option value="">nenhuma</option>}
+            {runs.map((r) => <option value={r.id}>{fd(r.hoje)} · {nf0.format(r.kpi.ordens)} ordens</option>)}
+          </select>
+        </div>
+      </header>
+      <main class="band">
+        {connecting && !store ? <p class="empty">Conectando ao banco da aplicação…</p>
+          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} />
+          : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
+          : !runId ? (
+            <div class="empty">
+              <p>Nenhuma rodada publicada ainda.</p>
+              {canPublish ? <button type="button" class="primary" onClick={() => go('carga')}>Fazer a carga do dia</button> : <p class="note">Assim que o PCP publicar a carga do dia, as ordens aparecem aqui.</p>}
+            </div>
+          )
+          : loading ? <p class="empty" role="status">{loading}</p>
+          : (
+            <>
+              {cur && runs[0] && cur.id !== runs[0].id && <p class="warn">Você está vendo a rodada de {fd(cur.hoje)}, não a mais recente ({fd(runs[0].hoje)}).</p>}
+              {tab === 'execucao' ? <Execucao ctx={ctx} /> : <Planejamento ctx={ctx} />}
+            </>
+          )}
+      </main>
+      {openRow && <ItemDrawer r={openRow} ctx={ctx} onClose={() => setOpenM('')} />}
+    </>
+  );
+}
+
+render(<App />, document.getElementById('app')!);
