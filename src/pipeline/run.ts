@@ -66,67 +66,112 @@ export interface PilotRow extends BufferResult {
   erro?: string;
 }
 
-export function runPilot(inp: PilotInputs): PilotRow[] {
+/**
+ * Base do processo de planejamento: tudo o que vem dos relatórios do dia e não depende de parâmetros
+ * (demanda diária explodida, estoque, NIPs, ordens, consumo, terceirizados). Fica guardada para recalcular
+ * as versões do planejamento com outros parâmetros, sempre sobre os mesmos dados importados.
+ */
+export interface BaseItem {
+  c: CadastroRow;
+  /** Demanda diária (carteira + explosão) a partir do dia seguinte à data de referência: [dia AAAA-MM-DD, qtd], só dias com demanda. */
+  dem: Array<[string, number]>;
+  est: number; nips: number;
+  nl: Array<{ n: string; d: string; q: number }>;
+  ord: OrdensAbertas | null;
+  cons: { media: number; desvio: number; cv: number | null } | null;
+  terc: boolean | null;
+}
+export interface PilotBase { hoje: string; itens: BaseItem[] }
+
+/** Dias de demanda guardados na base (corridos, a partir do dia seguinte): cobre horizontes de ADU de até ~140 dias úteis. */
+export const DIAS_BASE = 200;
+
+export function prepareBase(inp: Pick<PilotInputs, 'hoje' | 'cadastro' | 'ajustes' | 'estrutura' | 'carteira' | 'estoque' | 'kanban' | 'nips' | 'ordens' | 'consumo' | 'diasConsumo' | 'terceirizados'>): PilotBase {
   // V3: cadastro sem duplicados (maior validade) e só materiais com status válido.
   const cadastro = dedupCadastro(inp.cadastro).rows.filter((c) => statusOk(c.status));
-  const itens = buildItemMaster(cadastro, inp.ajustes);
+  const noAjuste = new Set(inp.ajustes.map((a) => a.material));
   const tercSet = inp.terceirizados ? tercPorEstrutura(inp.estrutura, inp.terceirizados) : null;
-  const baseList = inp.master?.base?.length ? inp.master.base : inp.grupos;
-  const grupos = new Map(baseList.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
-  const planners = new Map<string, MatrixProfile>((inp.master?.matriz ?? []).map((p) => [matrixKey(p.unidade, p.tipoMaterial, p.planejador), p]));
   const dem = dailyDemand(inp.carteira, explosionFactors(inp.estrutura));
   const est = stockByItem(inp.estoque, inp.kanban);
   const nips = nipsByItem(inp.nips);
   const nipsLista = new Map<string, NipRow[]>();
   for (const x of inp.nips) if (x.qtd) (nipsLista.get(x.material) ?? nipsLista.set(x.material, []).get(x.material)!).push(x);
   const hojeK = inp.hoje.toISOString().slice(0, 10);
-  const atrasada = (d?: string) => !!d && d < hojeK;
+  const d0 = new Date(inp.hoje.getTime() + 86_400_000).toISOString().slice(0, 10);
+  const d1 = new Date(inp.hoje.getTime() + DIAS_BASE * 86_400_000).toISOString().slice(0, 10);
+  const nCons = inp.diasConsumo ?? 90;
+  const diasCons = Array.from({ length: nCons }, (_, k) => new Date(inp.hoje.getTime() - (nCons - k) * 86_400_000).toISOString().slice(0, 10));
+  const itens: BaseItem[] = [];
+  for (const c of cadastro) {
+    if (!noAjuste.has(c.material)) continue;
+    const byDay = dem.get(c.material);
+    const serie: Array<[string, number]> = byDay ? [...byDay].filter(([k, q]) => k >= d0 && k <= d1 && q).sort((a, b) => a[0].localeCompare(b[0])) : [];
+    const vc = inp.consumo ? variabilidadeConsumo(inp.consumo.get(c.material), diasCons) : null;
+    itens.push({
+      c, dem: serie, est: est.get(c.material) ?? 0, nips: nips.get(c.material) ?? 0,
+      nl: (nipsLista.get(c.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
+      ord: inp.ordens ? (inp.ordens.get(c.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
+      cons: vc, terc: tercSet ? tercSet.has(c.material) : null,
+    });
+  }
+  return { hoje: hojeK, itens };
+}
+
+export type PilotParams = Pick<PilotInputs, 'ajustes' | 'grupos' | 'daf' | 'bloqueados' | 'aduOverride' | 'custo' | 'master' | 'aduFixa'>;
+
+export function runPilot(inp: PilotInputs): PilotRow[] {
+  return computeBase(prepareBase(inp), inp);
+}
+
+/** Calcula os buffers a partir da base guardada e dos parâmetros (cadastros, perfis, DAF, ADU fixa, calendário). */
+export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
+  const hoje = new Date(base.hoje + 'T00:00:00Z');
+  const itens = buildItemMaster(base.itens.map((b) => b.c), inp.ajustes);
+  const bOf = new Map(base.itens.map((b) => [b.c.material, b]));
+  const baseList = inp.master?.base?.length ? inp.master.base : inp.grupos;
+  const grupos = new Map(baseList.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
+  const planners = new Map<string, MatrixProfile>((inp.master?.matriz ?? []).map((p) => [matrixKey(p.unidade, p.tipoMaterial, p.planejador), p]));
+  const atrasada = (d?: string) => !!d && d < base.hoje;
   const cadastroParams = new Map(inp.ajustes.map((a) => [a.material, { diasDemanda: a.diasDemanda, tipoDia: a.tipoDia }]));
   const horizontes = new Map<string, string[]>();
   // O horizonte do ADU começa no dia seguinte à data de referência: a carteira do próprio dia não entra (igual ao modelo de referência).
-  const inicioAdu = new Date(inp.hoje.getTime() + 86_400_000);
-  // Variabilidade pelo consumo real: últimos N dias corridos antes da data de referência (V3, BR-ITEM-027/030).
-  const nCons = inp.diasConsumo ?? 90;
-  const diasCons = Array.from({ length: nCons }, (_, k) => new Date(inp.hoje.getTime() - (nCons - k) * 86_400_000).toISOString().slice(0, 10));
+  const inicioAdu = new Date(hoje.getTime() + 86_400_000);
 
   const out: PilotRow[] = [];
   for (const it0 of itens) {
+    const bi = bOf.get(it0.material)!;
     const ip = inp.master?.itens?.get(it0.material);
     const it = applyItemParams(it0, ip);
     const alterados = ip ? Object.keys(ip).filter((k) => k !== 'perfil' || Object.keys(ip.perfil ?? {}).length) : [];
-    const p0 = resolveDemandParams(it.material, it.tipoMaterial, inp.hoje, cadastroParams, inp.daf);
+    const p0 = resolveDemandParams(it.material, it.tipoMaterial, hoje, cadastroParams, inp.daf);
     const p = applyItemParams(p0, ip && { diasDemanda: ip.diasDemanda, tipoDia: ip.tipoDia, daf: ip.daf });
     const hk = `${p.diasDemanda}|${p.tipoDia}`;
     if (!horizontes.has(hk)) horizontes.set(hk, horizonDays(inicioAdu, p.diasDemanda, inp.bloqueados, p.tipoDia));
-    const byDay = dem.get(it.material);
+    const byDay = bi.dem.length ? new Map(bi.dem) : undefined;
     const serie: Array<[string, number]> = byDay ? horizontes.get(hk)!.flatMap((k) => (byDay.get(k) ? [[k, byDay.get(k)!] as [string, number]] : [])) : [];
     const a0 = inp.aduOverride?.get(it.material)
-      ?? (p.diasDemanda > 0 ? (({ adu, desvio }) => ({ adu, desvio }))(aduFromDemand(dem.get(it.material), horizontes.get(hk)!)) : { adu: 0, desvio: 0 });
+      ?? (p.diasDemanda > 0 ? (({ adu, desvio }) => ({ adu, desvio }))(aduFromDemand(byDay, horizontes.get(hk)!)) : { adu: 0, desvio: 0 });
     const fixa = inp.aduFixa?.get(it.material);
     const a = fixa != null ? { adu: fixa, desvio: a0.desvio } : a0;
-    const e = est.get(it.material) ?? 0, n = nips.get(it.material) ?? 0;
+    const e = bi.est, n = bi.nips;
     const dltDias = it.ltFab + it.ltNest + it.ltTerc + it.cicloDdmrp + it.tem + it.pep + it.ltPmp;
     const ek = `${dltDias}|${p.tipoDia}|e`;
-    if (!horizontes.has(ek)) horizontes.set(ek, horizonDays(inp.hoje, Math.max(1, Math.floor(dltDias)), inp.bloqueados, p.tipoDia));
+    if (!horizontes.has(ek)) horizontes.set(ek, horizonDays(hoje, Math.max(1, Math.floor(dltDias)), inp.bloqueados, p.tipoDia));
     const dataEntrega = horizontes.get(ek)!.at(-1)!;
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
-    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
-      ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
-      nipsLista: (nipsLista.get(it.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
-      atrasos: { nip: 0, op: null as number | null, oc: null as number | null },
-      varOrigem: 'carteira' as 'consumo' | 'carteira', aduCalc: a0.adu, aduFixa: fixa ?? null, terc: tercSet ? tercSet.has(it.material) : null, consumo: null as { media: number; desvio: number } | null };
-    const ol = base.ordens?.lista ?? [];
-    base.atrasos = {
-      nip: base.nipsLista.reduce((s, x) => s + (atrasada(x.d) ? x.q : 0), 0),
-      op: base.ordens ? ol.reduce((s, x) => s + (x.k === 'OP' && atrasada(x.d) ? x.q : 0), 0) : null,
-      oc: base.ordens ? ol.reduce((s, x) => s + (x.k === 'OC' && atrasada(x.d) ? x.q : 0), 0) : null,
-    };
-    const vc = inp.consumo ? variabilidadeConsumo(inp.consumo.get(it.material), diasCons) : null;
+    const vc = bi.cons;
     const varOrigem: 'consumo' | 'carteira' = vc && vc.cv != null ? 'consumo' : 'carteira';
-    base.varOrigem = varOrigem; base.consumo = vc && { media: vc.media, desvio: vc.desvio };
-    if (!(dltDias > 0)) { out.push({ ...base, erro: 'DLT zero: item sem lead time (fica fora do cálculo)' } as PilotRow); continue; }
-    if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
+    const base0 = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
+      ordens: bi.ord, nipsLista: bi.nl,
+      atrasos: {
+        nip: bi.nl.reduce((s, x) => s + (atrasada(x.d) ? x.q : 0), 0),
+        op: bi.ord ? bi.ord.lista.reduce((s, x) => s + (x.k === 'OP' && atrasada(x.d) ? x.q : 0), 0) : null,
+        oc: bi.ord ? bi.ord.lista.reduce((s, x) => s + (x.k === 'OC' && atrasada(x.d) ? x.q : 0), 0) : null,
+      },
+      varOrigem, aduCalc: a0.adu, aduFixa: fixa ?? null, terc: bi.terc, consumo: vc && { media: vc.media, desvio: vc.desvio } };
+    if (!(dltDias > 0)) { out.push({ ...base0, erro: 'DLT zero: item sem lead time (fica fora do cálculo)' } as PilotRow); continue; }
+    if (!g) { out.push({ ...base0, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
       ltFab: it.ltFab, ltNest: it.ltNest, ltTerc: it.ltTerc, cicloDdmrp: it.cicloDdmrp, tem: it.tem, pep: it.pep, ltPmp: it.ltPmp,
@@ -134,9 +179,39 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
       mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: varOrigem === 'consumo' ? vc!.cv! : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
       estoque: e, ordensAbertas: n, demandaQualificada: 0,
     }, g);
-    out.push({ ...b, ...base });
+    out.push({ ...b, ...base0 });
   }
   return out;
+}
+
+/** Base compacta para o banco: [material, …cadastro, demanda (dia relativo, qtd …), estoque, NIPs, lista de NIPs, ordens, consumo, terceirizado]. */
+export function packBase(b: PilotBase): unknown[][] {
+  const t0 = Date.parse(b.hoje + 'T00:00:00Z');
+  return b.itens.map((x) => {
+    const c = x.c;
+    return [c.material, c.descricao, c.unidade, c.familia, c.tmat, c.tipSupr, c.umb, c.tem, c.pep, c.moq, c.loteMultiplo, c.planejador ?? '', c.status ?? '', c.validade ?? '',
+      x.dem.flatMap(([k, q]) => [Math.round((Date.parse(k + 'T00:00:00Z') - t0) / 86_400_000), q]),
+      x.est, x.nips, x.nl.flatMap((y) => [y.n, y.d, y.q]),
+      x.ord ? [x.ord.op, x.ord.opDD, x.ord.oc, x.ord.lista.flatMap((o) => [o.k, o.n, o.d, o.q, o.x])] : null,
+      x.cons ? [x.cons.media, x.cons.desvio, x.cons.cv] : null, x.terc == null ? null : x.terc ? 1 : 0];
+  });
+}
+export function unpackBase(hoje: string, rows: any[][]): PilotBase {
+  const t0 = Date.parse(hoje + 'T00:00:00Z');
+  const day = (i: number) => new Date(t0 + i * 86_400_000).toISOString().slice(0, 10);
+  const groups = <T,>(a: any[], n: number, f: (g: any[]) => T): T[] => { const o: T[] = []; for (let i = 0; i < a.length; i += n) o.push(f(a.slice(i, i + n))); return o; };
+  return {
+    hoje,
+    itens: rows.map((r) => ({
+      c: { material: r[0], descricao: r[1], unidade: r[2], familia: r[3], tmat: r[4], tipSupr: r[5], umb: r[6], tem: r[7], pep: r[8], moq: r[9], loteMultiplo: r[10],
+        ...(r[11] ? { planejador: r[11] } : { planejador: '' }), ...(r[12] ? { status: r[12] } : {}), ...(r[13] ? { validade: r[13] } : {}) },
+      dem: groups(r[14] ?? [], 2, (g) => [day(g[0]), g[1]] as [string, number]),
+      est: r[15], nips: r[16], nl: groups(r[17] ?? [], 3, (g) => ({ n: g[0], d: g[1], q: g[2] })),
+      ord: r[18] ? { op: r[18][0], opDD: r[18][1], oc: r[18][2], lista: groups(r[18][3] ?? [], 5, (g) => ({ k: g[0], n: g[1], d: g[2], q: g[3], x: g[4] })) } : null,
+      cons: r[19] ? { media: r[19][0], desvio: r[19][1], cv: r[19][2] } : null,
+      terc: r[20] == null ? null : !!r[20],
+    })),
+  };
 }
 
 /** Arquivo de carga para o SAP no layout atual (MATERIAL, TIPO, DATA, QUANTITY, UOM), separado por tabulação. */
