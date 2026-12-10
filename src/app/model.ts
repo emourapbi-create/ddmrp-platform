@@ -27,6 +27,8 @@ export interface AppRow {
   pf: number[]; tx: number;
   /** Custo unitário (R$ por UMB); 0 = sem custo. */
   pu: number;
+  /** Saldo de OPs (total e só DDMRP) e de OCs abertas; null = relatórios de ordens não informados na carga. */
+  op: number | null; opd: number | null; oc: number | null;
 }
 
 /** Grupo de planejamento: reúne planejadores MRP do SAP e os usuários que trabalham com eles. */
@@ -79,7 +81,7 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), pu: r.preco ?? 0,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
   };
 }
 
@@ -267,4 +269,18 @@ export function atrasoDisparo(r: AppRow): { dias: number; excedente: number; xVe
   if (!(r.sug > 0) || !(r.tog > 0) || r.fl >= r.toy) return { dias: 0, excedente: 0, xVerde: 0, nivel: '' };
   const excedente = r.toy - r.fl; const verde = r.tog - r.toy;
   return { dias: r.adu > 0 ? excedente / r.adu : 0, excedente, xVerde: verde > 0 ? r.sug / verde : 0, nivel: r.fl <= r.tor ? 'critico' : 'alerta' };
+}
+
+/* ---------------- aderência do planejamento ---------------- */
+
+export type StAderencia = 'abrir' | 'ok' | 'corte' | 'sem';
+/**
+ * Aderência: ordens abertas (OPs + OCs) contra o planejado (NIPs abertas + disparo sugerido).
+ * Ordens a menos = abrir ordem (função MRP); a mais = potencial de corte (não aderência). Quantidade e valor pelo custo.
+ */
+export function aderencia(r: AppRow, disparo = r.sug): { st: StAderencia; planejado: number; ordens: number; dif: number; valor: number } {
+  if (r.op == null || r.oc == null) return { st: 'sem', planejado: 0, ordens: 0, dif: 0, valor: 0 };
+  const planejado = r.ab + Math.max(0, disparo), ordens = r.op + r.oc, dif = ordens - planejado;
+  const st: StAderencia = Math.abs(dif) < 1e-6 ? 'ok' : dif < 0 ? 'abrir' : 'corte';
+  return { st, planejado, ordens, dif, valor: Math.abs(dif) * (r.pu > 0 ? r.pu : 0) };
 }

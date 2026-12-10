@@ -8,7 +8,7 @@ import {
 
 const PS = 100;
 
-function useFilters(prefix: string, ctx: Ctx) {
+export function useFilters(prefix: string, ctx: Ctx) {
   const [q, setQ] = useState('');
   const [pl, setPl0] = useState(remembered(prefix + 'pl', ctx.meus.size ? '__meus' : ''));
   const setPl = (v: string) => { setPl0(v); remember(prefix + 'pl', v); };

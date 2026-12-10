@@ -6,14 +6,15 @@ import type { Ctx } from './ui/ctx';
 import { Carga } from './ui/carga';
 import { Cadastros } from './ui/cadastros';
 import { Analises } from './ui/analises';
+import { Aderencia } from './ui/aderencia';
 import { ItemDrawer } from './ui/item';
 import { fd, nf0 } from './ui/parts';
 import { Execucao, Historico, Planejamento } from './ui/views';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'planejamento' | 'execucao' | 'analises' | 'carga' | 'historico' | 'cadastros';
-const TABS: Array<[Tab, string]> = [['planejamento', 'Planejamento'], ['execucao', 'Execução'], ['analises', 'Análises'], ['historico', 'Histórico'], ['cadastros', 'Cadastros'], ['carga', 'Carga do dia']];
+type Tab = 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'historico' | 'cadastros';
+const TABS: Array<[Tab, string]> = [['planejamento', 'Planejamento'], ['execucao', 'Execução'], ['aderencia', 'Aderência'], ['analises', 'Análises'], ['historico', 'Histórico'], ['cadastros', 'Cadastros'], ['carga', 'Carga do dia']];
 const tabFromHash = (): Tab => (TABS.find(([t]) => location.hash === '#' + t)?.[0] ?? 'planejamento');
 
 /* Worker do motor, criado a partir do código embutido na página. */
@@ -221,7 +222,7 @@ function App() {
           : (
             <>
               {cur && runs[0] && cur.id !== runs[0].id && <p class="warn">Você está vendo a rodada de {fd(cur.hoje)}, não a mais recente ({fd(runs[0].hoje)}).</p>}
-              {tab === 'execucao' ? <Execucao ctx={ctx} /> : tab === 'analises' ? <Analises ctx={ctx} exportar={exportar} /> : <Planejamento ctx={ctx} />}
+              {tab === 'execucao' ? <Execucao ctx={ctx} /> : tab === 'analises' ? <Analises ctx={ctx} exportar={exportar} /> : tab === 'aderencia' ? <Aderencia ctx={ctx} exportar={exportar} /> : <Planejamento ctx={ctx} />}
             </>
           )}
       </main>

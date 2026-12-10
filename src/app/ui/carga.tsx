@@ -8,7 +8,7 @@ export const NEED: Array<[string, string]> = [
   ['daf', 'daf.xlsx'], ['calendario', 'calendario.xlsx'],
 ];
 /** Opcionais: sem eles o cálculo roda, mas as análises em valor ficam zeradas. */
-export const OPT: Array<[string, string]> = [['custo', 'custo.xlsx']];
+export const OPT: Array<[string, string]> = [['custo', 'custo.xlsx'], ['ops', 'ops.xlsx'], ['ocs', 'ocs.xlsx']];
 
 /** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
 export function Carga({ shared, runs, compute, publish, temPerfis }: {
@@ -98,7 +98,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
         <label class="l">Arquivos da pasta do dia</label>
         <ul class="files">
           {need.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label}</li>)}
-          {OPT.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label} <span class="note">(opcional, para as análises em valor)</span></li>)}
+          {OPT.map(([key, label]) => <li class={picked[key] ? 'ok' : 'miss'}><span class="k">{picked[key] ? '✓' : '·'}</span>{label} <span class="note">(opcional, {key === 'custo' ? 'para as análises em valor' : 'para a aderência'})</span></li>)}
         </ul>
         <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
         <p class="note">Perfis de buffer e parâmetros alterados dos itens vêm dos Cadastros da aplicação.</p>

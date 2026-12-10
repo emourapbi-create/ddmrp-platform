@@ -125,3 +125,37 @@ export function parseCusto(d: ArrayBuffer | Uint8Array): Map<string, number> {
   }
   return out;
 }
+
+/** Saldo em aberto de ordens por material: OPs (separando as ordens DDMRP, tipos ZDD*) e OCs. */
+export interface OrdensAbertas { op: number; opDD: number; oc: number }
+
+/**
+ * OPs abertas (ops.XLSX): saldo = quantidade da ordem − fornecida − refugo confirmado (mínimo 0).
+ * Confere com ops_saldos.xlsx do modelo de referência em 1.925 de 1.930 itens (09/12/2026).
+ */
+export function parseOps(d: ArrayBuffer | Uint8Array, out = new Map<string, OrdensAbertas>()): Map<string, OrdensAbertas> {
+  const rows = readSheet(d);
+  requireCols(rows, 'ops', ['Material', 'Tipo de ordem', 'Quantidade da ordem', 'Qtd.fornecida', 'Quantidade de refugo confirmada']);
+  for (const r of rows) {
+    const m = str(r.Material); if (!m) continue;
+    const q = Math.max(0, num(r['Quantidade da ordem']) - num(r['Qtd.fornecida']) - num(r['Quantidade de refugo confirmada']));
+    if (!q) continue;
+    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0 };
+    o.op += q; if (/^ZDD/i.test(str(r['Tipo de ordem']))) o.opDD += q;
+    out.set(m, o);
+  }
+  return out;
+}
+
+/** OCs abertas (ocs.XLSX): saldo = "Entrada/Nec." por linha de pedido. Confere 100% com ocs_saldos.xlsx (09/12/2026). */
+export function parseOcs(d: ArrayBuffer | Uint8Array, out = new Map<string, OrdensAbertas>()): Map<string, OrdensAbertas> {
+  const rows = readSheet(d);
+  requireCols(rows, 'ocs', ['Material', 'Entrada/Nec.']);
+  for (const r of rows) {
+    const m = str(r.Material); const q = num(r['Entrada/Nec.']);
+    if (!m || !q) continue;
+    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0 };
+    o.oc += q; out.set(m, o);
+  }
+  return out;
+}

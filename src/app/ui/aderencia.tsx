@@ -1,0 +1,110 @@
+import { useMemo, useState } from 'preact/hooks';
+import { aderencia, type AppRow, type StAderencia } from '../model';
+import type { Ctx } from './ctx';
+import { Pager, Select, cod, nf0, uniq } from './parts';
+import { TIPO_LABEL } from './perfis';
+import { useFilters } from './views';
+
+const PS = 50;
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
+const cmp = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+const nc = (x: number) => (Math.abs(x) >= 100_000 ? cmp.format(x) : nf0.format(x));
+const SL: Record<StAderencia, string> = { abrir: 'Abrir ordem', ok: 'Aderente', corte: 'Potencial de corte', sem: 'Sem ordens' };
+
+/** Disparo considerado: o decidido pelo planejador (ajustado ou recusado) ou a sugestão. */
+function disparo(r: AppRow, ctx: Ctx) {
+  const d = ctx.decisions.get(r.m);
+  return !d ? r.sug : d.st === 'recusada' ? 0 : d.st === 'ajustada' ? d.q : r.sug;
+}
+
+/** Aderência do planejamento: ordens abertas no SAP × NIPs abertas + disparo. */
+export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string, rows: Record<string, unknown>[]) => Promise<void> }) {
+  const f = useFilters('d.', ctx);
+  const [st, setSt] = useState<StAderencia | ''>('');
+  const [page, setPage] = useState(0);
+  const [msg, setMsg] = useState('');
+  const semOrdens = !ctx.rows.some((r) => r.op != null);
+
+  const all = useMemo(() => ctx.rows.filter((r) => !r.err && f.match(r)).map((r) => ({ r, a: aderencia(r, disparo(r, ctx)) })),
+    [ctx.rows, ctx.decisions, f.q, f.u, f.t, f.pl, ctx.meus]);
+  const k = useMemo(() => {
+    const o = { abrir: { n: 0, v: 0 }, ok: { n: 0, v: 0 }, corte: { n: 0, v: 0 }, sem: { n: 0, v: 0 } };
+    for (const { a } of all) { o[a.st].n++; o[a.st].v += a.valor; }
+    return o;
+  }, [all]);
+  const view = useMemo(() => all.filter(({ a }) => (st ? a.st === st : a.st !== 'ok'))
+    .sort((x, y) => y.a.valor - x.a.valor || Math.abs(y.a.dif) - Math.abs(x.a.dif)), [all, st]);
+  const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
+  const pick = (s: StAderencia | '') => { setSt(st === s ? '' : s); setPage(0); };
+
+  const exp = async () => {
+    setMsg('');
+    const rows = view.map(({ r, a }) => ({
+      Material: cod(r.m), Descrição: r.d, Unidade: r.u, Planejador: r.pl, Desacoplamento: TIPO_LABEL[r.t] ?? r.t,
+      Situação: SL[a.st], 'NIPs abertas': r.ab, Disparo: disparo(r, ctx), 'Planejado (NIP + disparo)': a.planejado,
+      'OPs abertas': r.op ?? '', 'OPs DDMRP': r.opd ?? '', 'OCs abertas': r.oc ?? '', 'Ordens abertas': a.ordens,
+      'Diferença (ordens − planejado)': a.dif, 'Custo unitário': r.pu || '', 'Valor da diferença R$': Math.round(a.valor * 100) / 100,
+    }));
+    try { await exportar(`ADERENCIA_${ctx.runId.split('-').reverse().join('.')}.xlsx`, rows); setMsg('Excel salvo.'); } catch (e: any) { setMsg(e.message); }
+  };
+
+  if (semOrdens) return (
+    <section class="empty">
+      <p>Esta rodada foi calculada sem os relatórios de ordens abertas.</p>
+      <p class="note">Inclua <b>ops.xlsx</b> e <b>ocs.xlsx</b> do SAP na carga do dia e publique de novo para ver a aderência.</p>
+    </section>
+  );
+
+  const card = (s: StAderencia, cls: string, sub: string) => (
+    <button type="button" class={`kpi ${cls} ${st === s ? 'sel' : ''}`} aria-pressed={st === s} onClick={() => pick(s)}>
+      <b>{nf0.format(k[s].n)}</b><span>{SL[s]}{s !== 'ok' && <> · <strong>{brlC.format(k[s].v)}</strong></>}</span><small>{sub}</small>
+    </button>
+  );
+
+  return (
+    <section>
+      <p class="lead">Compara as ordens abertas no SAP (OPs + OCs) com o planejado pelo DDMRP (NIPs abertas + disparo do dia). Ordens a menos pedem abertura de ordem; ordens a mais são potencial de corte, ou seja, não aderência ao planejamento.</p>
+      <div class="kpis k4 adk">
+        {card('abrir', 'ka', 'ordens a menos que o planejado')}
+        {card('corte', 'kc', 'ordens a mais que o planejado')}
+        {card('ok', 'ko', 'ordens iguais ao planejado')}
+        <div class="kpi"><b>{nf0.format(all.length)}</b><span>Itens analisados</span><small>{k.sem.n ? `${nf0.format(k.sem.n)} sem dados de ordens` : 'com os filtros atuais'}</small></div>
+      </div>
+      <div class="filters">
+        <div><label class="l" for="dq">Buscar material ou descrição</label><input id="dq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
+        {f.plOpts.length > 0 && <Select id="dpl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
+        <Select id="du" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Select id="dt" label="Desacoplamento" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
+        <Select id="ds" label="Situação" value={st} onChange={(v) => { setSt(v as StAderencia | ''); setPage(0); }}
+          options={[['abrir', 'Abrir ordem'], ['corte', 'Potencial de corte'], ['ok', 'Aderente']]} all="Abrir ordem e corte" />
+      </div>
+      <div class="toolbar"><span class="note">Ordenado pelo valor da diferença (quantidade × custo), do maior para o menor.</span><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
+      <div class="scroll"><table class="plan fixo">
+        <colgroup>
+          <col style={{ width: '20%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
+          <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '13%' }} />
+        </colgroup>
+        <thead><tr>
+          <th>Item</th><th>Unidade</th><th>Planej.</th><th>Desacopl.</th><th>Situação</th>
+          <th class="n">Planejado<br /><span class="note">NIP + disparo</span></th><th class="n">Ordens abertas<br /><span class="note">OP + OC</span></th>
+          <th class="n">Diferença</th><th class="n">Valor</th>
+        </tr></thead>
+        <tbody>
+          {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, a }) => (
+            <tr>
+              <td class="it"><div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></div><div class="it2" title={r.d}>{r.d}</div></td>
+              <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
+              <td><span class={`ad ad-${a.st}`}>{SL[a.st]}</span></td>
+              <td class="n"><b>{nc(a.planejado)}</b><div class="note">{nc(r.ab)} NIP</div><div class="note">+ {nc(disparo(r, ctx))} disparo</div></td>
+              <td class="n"><b>{nc(a.ordens)}</b><div class="note">{nc(r.op ?? 0)} OP{r.opd ? ` (${nc(r.opd)} DD)` : ''}</div><div class="note">+ {nc(r.oc ?? 0)} OC</div></td>
+              <td class="n"><b class={`ad-t-${a.st}`} title={nf0.format(a.dif)}>{a.dif > 0 ? '+' : ''}{nc(a.dif)}</b></td>
+              <td class="n">{a.valor ? <b title={brl.format(a.valor)}>{brlC.format(a.valor)}</b> : <span class="note">{r.pu > 0 ? '·' : 'sem custo'}</span>}</td>
+            </tr>
+          )) : <tr><td colSpan={9} class="empty">Nenhum item nesta situação com esses filtros.</td></tr>}
+        </tbody>
+      </table></div>
+      <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
+    </section>
+  );
+}

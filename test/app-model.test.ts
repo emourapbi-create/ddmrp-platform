@@ -4,7 +4,7 @@ import { ajustaLote, alertaEstoque, cargaAprovadas, chunkRows, docId, kpis, vali
 const row = (o: Partial<AppRow>): AppRow => ({
   m: 'M1', d: 'Item', u: 'Agrícola', t: 'MATERIA-PRIMA', fam: '', umb: 'KG', dlt: 10, adu: 5, daf: 1, hml: 'M', lms: 'S',
   tor: 50, toy: 100, tog: 150, est: 60, ab: 0, fl: 60, pr: 0.4, z: 'AMARELO', sug: 90, de: '2026-12-20',
-  moq: 0, lm: 0, cd: 0, dd: 30, td: 'CORRIDO', dm: [], err: '', pl: '', po: 'unidade', alt: [], lt: [], pf: [], tx: 0, pu: 0, ...o,
+  moq: 0, lm: 0, cd: 0, dd: 30, td: 'CORRIDO', dm: [], err: '', pl: '', po: 'unidade', alt: [], lt: [], pf: [], tx: 0, pu: 0, op: null, opd: null, oc: null, ...o,
 });
 const dec = (o: Partial<Decision>): Decision => ({ m: 'M1', st: 'aprovada', q: 90, de: '2026-12-20', sug: 90, mot: '', by: 'u1', at: '', ...o });
 
@@ -85,5 +85,18 @@ describe('atraso do disparo', () => {
     const a = atrasoDisparo({ ...base, fl: 200, sug: 200 });
     expect(a.dias).toBe(10); expect(a.excedente).toBe(100); expect(a.xVerde).toBe(2); expect(a.nivel).toBe('alerta');
     expect(atrasoDisparo({ ...base, fl: 50, sug: 350 }).nivel).toBe('critico');
+  });
+});
+
+import { aderencia } from '../src/app/model';
+describe('aderência', () => {
+  const r = { ab: 100, sug: 50, pu: 2, op: 0, opd: 0, oc: 0 } as any;
+  it('sem relatórios de ordens', () => expect(aderencia({ ...r, op: null, oc: null }).st).toBe('sem'));
+  it('abrir ordem quando há menos ordens que NIP + disparo', () => {
+    const a = aderencia({ ...r, op: 60, oc: 30 }); expect(a.st).toBe('abrir'); expect(a.dif).toBe(-60); expect(a.valor).toBe(120);
+  });
+  it('ok quando iguais', () => expect(aderencia({ ...r, op: 150, oc: 0 }).st).toBe('ok'));
+  it('potencial de corte quando há ordens a mais', () => {
+    const a = aderencia({ ...r, op: 120, oc: 80 }); expect(a.st).toBe('corte'); expect(a.dif).toBe(50); expect(a.valor).toBe(100);
   });
 });

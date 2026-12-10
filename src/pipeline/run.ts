@@ -8,6 +8,7 @@ import {
   type AjusteRow, type BomRow, type BufferResult, type CadastroRow, type DafRow, type GroupProfile,
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
 } from '../engine';
+import type { OrdensAbertas } from './loaders';
 
 export interface PilotInputs {
   hoje: Date;
@@ -17,6 +18,8 @@ export interface PilotInputs {
   aduOverride?: Map<string, { adu: number; desvio: number }>;
   /** Custo unitário por material (custo.XLSX), para as análises em valor. */
   custo?: Map<string, number>;
+  /** Ordens abertas no SAP (OPs e OCs); ausente = relatórios não informados. */
+  ordens?: Map<string, OrdensAbertas>;
   /** Cadastro da plataforma: perfis base, por planejador e parâmetros alterados por item. */
   master?: MasterData;
 }
@@ -36,6 +39,8 @@ export interface PilotRow extends BufferResult {
   alterados: string[];
   /** Custo unitário (por UMB); 0 se o item não tem custo. */
   preco: number;
+  /** Saldo de OPs/OCs abertas; null quando os relatórios de ordens não foram informados. */
+  ordens: OrdensAbertas | null;
   erro?: string;
 }
 
@@ -72,7 +77,8 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const dataEntrega = horizontes.get(ek)!.at(-1)!;
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
-    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0 };
+    const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
+      ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0 }) : null };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,

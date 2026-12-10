@@ -2,7 +2,7 @@
 /** Worker da aplicação: lê os XLSX do dia no navegador, roda o motor e monta o Excel de saída. */
 import * as XLSX from 'xlsx';
 import * as P from '../pipeline';
-import { atrasoDisparo, toAppRow, type AppRow, type Decision } from './model';
+import { aderencia, atrasoDisparo, toAppRow, type AppRow, type Decision } from './model';
 
 const post = (m: any, t?: Transferable[]) => (self as any).postMessage(m, t ?? []);
 
@@ -27,7 +27,13 @@ self.onmessage = async (ev: MessageEvent) => {
       const m = msg.master ?? {};
       if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer cadastrados. Cadastre-os em Cadastros › Perfis de buffer.');
       const master = { base: m.base ?? [], matriz: m.matriz ?? [], itens: new Map<string, any>(m.itens ?? []) };
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo });
+      let ordens: Map<string, P.OrdensAbertas> | undefined;
+      if (f.ops || f.ocs) {
+        step('Lendo ordens abertas'); ordens = new Map();
+        if (f.ops) P.parseOps(f.ops, ordens);
+        if (f.ocs) P.parseOcs(f.ocs, ordens);
+      }
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens });
       post({ type: 'done', rows: rows.map(toAppRow) });
     } else if (msg.type === 'sheet') {
       const wb = XLSX.utils.book_new();
@@ -44,7 +50,7 @@ self.onmessage = async (ev: MessageEvent) => {
           Material: r.m, Descrição: r.d, Unidade: r.u, Planejador: r.pl, 'Origem do perfil': r.po, 'Alterado no cadastro': r.alt.join(', '), Tipo: r.t, Família: r.fam, UMB: r.umb,
           DLT: r.dlt, 'Dias demanda': r.dd, 'Tipo de dia': r.td, 'ADU ajustado': r.adu, DAF: r.daf, HML: r.hml, LMS: r.lms,
           TOR: r.tor, TOY: r.toy, TOG: r.tog, Estoque: r.est, NIPs: r.ab, 'Fluxo líquido': r.fl,
-          'Prioridade %': Math.round(r.pr * 1000) / 10, 'Custo unitário': r.pu || '', Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '', 'Atraso disparo (dias)': atrasoDisparo(r).dias ? Math.ceil(atrasoDisparo(r).dias) : '', 'Disparo x verde': atrasoDisparo(r).xVerde ? Math.round(atrasoDisparo(r).xVerde * 10) / 10 : '', 'Excesso OTOG': r.tog > 0 && r.fl > r.tog ? Math.round(r.fl - r.tog) : '',
+          'Prioridade %': Math.round(r.pr * 1000) / 10, 'Custo unitário': r.pu || '', Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '', 'Atraso disparo (dias)': atrasoDisparo(r).dias ? Math.ceil(atrasoDisparo(r).dias) : '', 'Disparo x verde': atrasoDisparo(r).xVerde ? Math.round(atrasoDisparo(r).xVerde * 10) / 10 : '', 'Excesso OTOG': r.tog > 0 && r.fl > r.tog ? Math.round(r.fl - r.tog) : '', 'OPs abertas': r.op ?? '', 'OCs abertas': r.oc ?? '', 'Aderência': ({ abrir: 'Abrir ordem', ok: 'OK', corte: 'Potencial de corte', sem: '' } as const)[aderencia(r).st], 'Diferença ordens x planejado': r.op == null ? '' : aderencia(r).dif,
           Decisão: d?.st ?? (r.sug > 0 ? 'pendente' : ''), 'Qtd decidida': d && d.st !== 'recusada' ? d.q : '',
           'Entrega decidida': d && d.st !== 'recusada' ? d.de : '', Motivo: d?.mot ?? '', 'Decidido por': d ? names[d.by] ?? '' : '',
           'Decidido em': d?.at ?? '', Erro: r.err,
