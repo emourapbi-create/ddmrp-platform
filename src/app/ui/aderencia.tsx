@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { aderencia, type AppRow, type StAderencia } from '../model';
+import { aderencia, indiceAderencia, type AppRow, type StAderencia } from '../model';
 import type { Ctx } from './ctx';
 import { Pager, Select, cod, nf0, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
@@ -10,11 +10,13 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL',
 const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
 const cmp = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const nc = (x: number) => (Math.abs(x) >= 100_000 ? cmp.format(x) : nf0.format(x));
+const pct1 = (x: number) => `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(x * 100)}%`;
+const pctD = (x: number) => (Number.isFinite(x) ? pct1(x) : 'sem NIP');
 const SL: Record<StAderencia, string> = { abrir: 'Abrir ordem', ok: 'Aderente', corte: 'Potencial de corte', sem: 'Sem ordens' };
 
-type SK = 'm' | 'u' | 'pl' | 't' | 'st' | 'planejado' | 'ordens' | 'dif' | 'valor';
+type SK = 'm' | 'u' | 'pl' | 't' | 'st' | 'planejado' | 'ordens' | 'dif' | 'desvio' | 'valor';
 const val = (x: { r: AppRow; a: ReturnType<typeof aderencia> }, k: SK): number | string =>
-  k === 'm' || k === 'u' || k === 'pl' || k === 't' ? x.r[k] : k === 'st' ? x.a.st : k === 'dif' ? Math.abs(x.a.dif) : x.a[k];
+  k === 'm' || k === 'u' || k === 'pl' || k === 't' ? x.r[k] : k === 'st' ? x.a.st : k === 'dif' ? Math.abs(x.a.dif) : k === 'desvio' ? (Number.isFinite(x.a.desvio) ? x.a.desvio : 1e12) : x.a[k];
 
 /** Disparo considerado: o decidido pelo planejador (ajustado ou recusado) ou a sugestão. */
 function disparo(r: AppRow, ctx: Ctx) {
@@ -37,7 +39,7 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
   const k = useMemo(() => {
     const o = { abrir: { n: 0, v: 0 }, ok: { n: 0, v: 0 }, corte: { n: 0, v: 0 }, sem: { n: 0, v: 0 } };
     for (const { a } of all) { o[a.st].n++; o[a.st].v += a.valor; }
-    return o;
+    return { ...o, ind: indiceAderencia(all.filter((x) => x.a.st !== 'sem').map((x) => x.a)) };
   }, [all]);
   const view = useMemo(() => all.filter(({ a }) => (st ? a.st === st : a.st !== 'ok'))
     .sort((x, y) => {
@@ -58,7 +60,7 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
       Material: cod(r.m), Descrição: r.d, Unidade: r.u, Planejador: r.pl, Desacoplamento: TIPO_LABEL[r.t] ?? r.t,
       Situação: SL[a.st], 'NIPs abertas': r.ab, Disparo: disparo(r, ctx), 'Planejado (NIP + disparo)': a.planejado,
       'OPs abertas': r.op ?? '', 'OPs DDMRP': r.opd ?? '', 'OCs abertas': r.oc ?? '', 'Ordens abertas': a.ordens,
-      'Diferença (ordens − planejado)': a.dif, 'Custo unitário': r.pu || '', 'Valor da diferença R$': Math.round(a.valor * 100) / 100,
+      'Diferença (ordens − planejado)': a.dif, 'Desvio %': Number.isFinite(a.desvio) ? Math.round(a.desvio * 1000) / 10 : 'sem NIP', 'Custo unitário': r.pu || '', 'Valor da diferença R$': Math.round(a.valor * 100) / 100,
     }));
     try { await exportar(`ADERENCIA_${ctx.runId.split('-').reverse().join('.')}.xlsx`, rows); setMsg('Excel salvo.'); } catch (e: any) { setMsg(e.message); }
   };
@@ -83,7 +85,10 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
         {card('abrir', 'ka', 'ordens a menos que o planejado')}
         {card('corte', 'kc', 'ordens a mais que o planejado')}
         {card('ok', 'ko', 'ordens iguais ao planejado')}
-        <div class="kpi"><b>{nf0.format(all.length)}</b><span>Itens analisados</span><small>{k.sem.n ? `${nf0.format(k.sem.n)} sem dados de ordens` : 'com os filtros atuais'}</small></div>
+        <div class="kpi kidx" title={`Desvio ${brl.format(k.ind.desvioValor)} sobre ${brl.format(k.ind.planejadoValor)} planejados (NIPs abertas + disparo, a custo)`}>
+          <b>{k.ind.valor == null ? '·' : pct1(k.ind.valor)}</b><span>Aderência ao plano</span>
+          <small>ponderada pelo custo{k.ind.qtd != null && ` · ${pct1(k.ind.qtd)} em quantidade`} · {nf0.format(all.length)} itens</small>
+        </div>
       </div>
       <div class="filters">
         <div><label class="l" for="dq">Buscar material ou descrição</label><input id="dq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
@@ -96,13 +101,13 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
       <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença (quantidade × custo), do maior para o menor.</span><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
       <div class="scroll"><table class="plan fixo">
         <colgroup>
-          <col style={{ width: '20%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
-          <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '13%' }} />
+          <col style={{ width: '18%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '9%' }} />
+          <col style={{ width: '12%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /><col style={{ width: '9%' }} /><col style={{ width: '7%' }} /><col style={{ width: '10%' }} />
         </colgroup>
         <thead><tr>
           {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('st', 'Situação')}
-          {th('planejado', <>Planejado<br /><span class="note">NIP + disparo</span></>, true)}{th('ordens', <>Ordens abertas<br /><span class="note">OP + OC</span></>, true)}
-          {th('dif', 'Diferença', true)}{th('valor', 'Valor R$', true)}
+          {th('planejado', 'Planejado (NIP + disparo)', true)}{th('ordens', 'Ordens (OP + OC)', true)}
+          {th('dif', 'Diferença', true)}{th('desvio', 'Desvio %', true)}{th('valor', 'Valor R$', true)}
         </tr></thead>
         <tbody>
           {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, a }) => (
@@ -113,9 +118,10 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
               <td class="n"><b>{nc(a.planejado)}</b><div class="note">{nc(r.ab)} NIP</div><div class="note">+ {nc(disparo(r, ctx))} disparo</div></td>
               <td class="n"><b>{nc(a.ordens)}</b><div class="note">{nc(r.op ?? 0)} OP{r.opd ? ` (${nc(r.opd)} DD)` : ''}</div><div class="note">+ {nc(r.oc ?? 0)} OC</div></td>
               <td class="n"><b class={`ad-t-${a.st}`} title={nf0.format(a.dif)}>{a.dif > 0 ? '+' : ''}{nc(a.dif)}</b></td>
+              <td class="n">{a.st === 'ok' ? '0%' : pctD(a.desvio)}</td>
               <td class="n">{a.valor ? <b title={brl.format(a.valor)}>{brlC.format(a.valor)}</b> : <span class="note">{r.pu > 0 ? '·' : 'sem custo'}</span>}</td>
             </tr>
-          )) : <tr><td colSpan={9} class="empty">Nenhum item nesta situação com esses filtros.</td></tr>}
+          )) : <tr><td colSpan={10} class="empty">Nenhum item nesta situação com esses filtros.</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>

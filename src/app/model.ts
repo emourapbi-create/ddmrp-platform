@@ -278,9 +278,22 @@ export type StAderencia = 'abrir' | 'ok' | 'corte' | 'sem';
  * Aderência: ordens abertas (OPs + OCs) contra o planejado (NIPs abertas + disparo sugerido).
  * Ordens a menos = abrir ordem (função MRP); a mais = potencial de corte (não aderência). Quantidade e valor pelo custo.
  */
-export function aderencia(r: AppRow, disparo = r.sug): { st: StAderencia; planejado: number; ordens: number; dif: number; valor: number } {
-  if (r.op == null || r.oc == null) return { st: 'sem', planejado: 0, ordens: 0, dif: 0, valor: 0 };
+export function aderencia(r: AppRow, disparo = r.sug): { st: StAderencia; planejado: number; ordens: number; dif: number; valor: number; valorPlan: number; desvio: number } {
+  if (r.op == null || r.oc == null) return { st: 'sem', planejado: 0, ordens: 0, dif: 0, valor: 0, valorPlan: 0, desvio: 0 };
   const planejado = r.ab + Math.max(0, disparo), ordens = r.op + r.oc, dif = ordens - planejado;
   const st: StAderencia = Math.abs(dif) < 1e-6 ? 'ok' : dif < 0 ? 'abrir' : 'corte';
-  return { st, planejado, ordens, dif, valor: Math.abs(dif) * (r.pu > 0 ? r.pu : 0) };
+  const pu = r.pu > 0 ? r.pu : 0;
+  return { st, planejado, ordens, dif, valor: Math.abs(dif) * pu, valorPlan: planejado * pu,
+    desvio: planejado > 0 ? Math.abs(dif) / planejado : Math.abs(dif) > 0 ? Infinity : 0 };
+}
+
+/**
+ * Índice de aderência ao plano: 1 − Σ|diferença| / Σ planejado (NIPs abertas + disparo), ponderado pelo custo.
+ * Sem custo, cai para a soma em quantidade. Não fica abaixo de 0.
+ */
+export function indiceAderencia(list: Array<{ valor: number; valorPlan: number; dif: number; planejado: number }>) {
+  let dv = 0, pv = 0, dq = 0, pq = 0;
+  for (const a of list) { dv += a.valor; pv += a.valorPlan; dq += Math.abs(a.dif); pq += a.planejado; }
+  const pct = (d: number, p: number) => (p > 0 ? Math.max(0, 1 - d / p) : null);
+  return { valor: pct(dv, pv), qtd: pct(dq, pq), desvioValor: dv, planejadoValor: pv };
 }

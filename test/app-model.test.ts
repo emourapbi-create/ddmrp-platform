@@ -88,7 +88,7 @@ describe('atraso do disparo', () => {
   });
 });
 
-import { aderencia } from '../src/app/model';
+import { aderencia, indiceAderencia } from '../src/app/model';
 describe('aderência', () => {
   const r = { ab: 100, sug: 50, pu: 2, op: 0, opd: 0, oc: 0 } as any;
   it('sem relatórios de ordens', () => expect(aderencia({ ...r, op: null, oc: null }).st).toBe('sem'));
@@ -98,5 +98,15 @@ describe('aderência', () => {
   it('ok quando iguais', () => expect(aderencia({ ...r, op: 150, oc: 0 }).st).toBe('ok'));
   it('potencial de corte quando há ordens a mais', () => {
     const a = aderencia({ ...r, op: 120, oc: 80 }); expect(a.st).toBe('corte'); expect(a.dif).toBe(50); expect(a.valor).toBe(100);
+  });
+});
+
+describe('índice de aderência', () => {
+  it('1 − Σ|dif|×custo / Σ planejado×custo', () => {
+    const a = aderencia({ ab: 100, sug: 0, pu: 1, op: 80, opd: 0, oc: 0 } as any);   // desvio 20 de 100 (R$1)
+    const b = aderencia({ ab: 100, sug: 0, pu: 3, op: 100, opd: 0, oc: 0 } as any);  // ok, 100 × R$3
+    expect(a.desvio).toBeCloseTo(0.2);
+    const i = indiceAderencia([a, b]);
+    expect(i.valor).toBeCloseTo(1 - 20 / 400); expect(i.qtd).toBeCloseTo(1 - 20 / 200);
   });
 });
