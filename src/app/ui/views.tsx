@@ -121,12 +121,11 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       </div>
       {ctx.notice && <p class="note">{ctx.notice}</p>}
 
-      <div class="scroll"><table>
+      <div class="scroll"><table class="plan">
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          <th>Situação</th>{th('m', 'Material')}{th('d', 'Descrição')}{th('u', 'Unidade')}{th('z', 'Zona')}{th('pr', 'Prioridade', true)}
-          <th>Buffer</th>{th('fl', 'Fluxo líquido', true)}{th('tog', 'TOG', true)}{th('adu', 'ADU', true)}{th('sug', 'Sugerida', true)}{th('de', 'Entrega')}<th>Ação</th>
+          {th('m', 'Item')}{th('pr', 'Zona · prioridade')}{th('fl', 'Buffer · fluxo líquido / TOG')}{th('adu', 'ADU', true)}{th('sug', 'Sugerida · entrega', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.map((r) => {
@@ -135,20 +134,20 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
               <tr class={s === 'pendente' ? '' : 'done'}>
                 {ctx.canDecide && <td class="ck">{s === 'pendente' && <input type="checkbox" aria-label={`Selecionar ${cod(r.m)}`} checked={sel.has(r.m)}
                   onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
-                <td><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</td>
-                <td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></td>
-                <td class="desc">{r.d}</td><td>{r.u}{r.pl && <span class="note"> · {r.pl}</span>}</td>
-                <td>{r.err ? <span class="note">{r.err}</span> : <ZoneTag z={r.z} />}</td>
-                <td class="n">{pct(r.pr)}</td><td><BufferBar r={r} /></td>
-                <td class="n">{nf.format(r.fl)}</td><td class="n">{nf.format(r.tog)}</td><td class="n">{nf.format(r.adu)}</td>
-                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}</> : ''}</td>
-                <td>{r.sug > 0 ? fd(d && d.st !== 'recusada' ? d.de : r.de) : ''}</td>
-                <td>{s === 'pendente' && ctx.canDecide
+                <td class="it">
+                  <div class="it2" title={r.d}><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> {r.d}</div>
+                  <div class="it1"><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}<span class="note">{r.u}{r.pl && ` · ${r.pl}`}</span></div>
+                </td>
+                <td>{r.err ? <span class="note">{r.err}</span> : <><ZoneTag z={r.z} /><div class="note">{pct(r.pr)}</div></>}</td>
+                <td><BufferBar r={r} /><div class="note num">{nf0.format(r.fl)} / {nf0.format(r.tog)}</div></td>
+                <td class="n">{nf.format(r.adu)}</td>
+                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : ''}</td>
+                <td class="act">{s === 'pendente' && ctx.canDecide
                   ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
                   : <button type="button" class="sm" onClick={() => ctx.open(r.m)}>Abrir</button>}</td>
               </tr>
             );
-          }) : <tr><td colSpan={14} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
+          }) : <tr><td colSpan={7} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
@@ -187,20 +186,22 @@ export function Execucao({ ctx }: { ctx: Ctx }) {
         <Select id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
         <Select id="et" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't')} all="Todos" />
       </div>
-      <div class="scroll"><table>
-        <thead><tr><th>Alerta</th><th>Material</th><th>Descrição</th><th>Unidade</th><th class="n">Estoque</th><th class="n">TOR</th><th class="n">% do vermelho</th><th class="n">NIPs abertas</th><th class="n">ADU</th><th class="n">Cobertura</th><th>Zona do fluxo</th></tr></thead>
+      <div class="scroll"><table class="plan">
+        <thead><tr><th>Alerta</th><th>Item</th><th class="n">Estoque / vermelho</th><th class="n">NIPs abertas</th><th class="n">ADU · cobertura</th><th>Zona do fluxo</th></tr></thead>
         <tbody>
           {view.length ? view.slice(pg * PS, pg * PS + PS).map(({ r, al }) => (
             <tr>
               <td><span class={`alert al-${al.replace(/ /g, '-')}`}>{AL[al]}</span></td>
-              <td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></td>
-              <td class="desc">{r.d}</td><td>{r.u}</td>
-              <td class="n">{nf.format(r.est)}</td><td class="n">{nf.format(r.tor)}</td><td class="n">{pct(r.est / r.tor)}</td>
+              <td class="it">
+                <div class="it2" title={r.d}><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> {r.d}</div>
+                <div class="note">{r.u}{r.pl && ` · ${r.pl}`}</div>
+              </td>
+              <td class="n">{nf.format(r.est)} / {nf.format(r.tor)}<div class="note">{pct(r.est / r.tor)} do vermelho</div></td>
               <td class="n">{r.ab ? nf.format(r.ab) : <span class="warn">nenhuma</span>}</td>
-              <td class="n">{nf.format(r.adu)}</td><td class="n">{r.adu > 0 ? `${nf.format(r.est / r.adu)} d` : '·'}</td>
+              <td class="n">{nf.format(r.adu)}<div class="note">{r.adu > 0 ? `${nf.format(r.est / r.adu)} d de cobertura` : '·'}</div></td>
               <td><ZoneTag z={r.z} /></td>
             </tr>
-          )) : <tr><td colSpan={11} class="empty">Nenhum alerta de estoque com esses filtros.</td></tr>}
+          )) : <tr><td colSpan={6} class="empty">Nenhum alerta de estoque com esses filtros.</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
