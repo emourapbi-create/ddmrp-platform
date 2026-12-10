@@ -74,3 +74,16 @@ describe('análise em valor', () => {
     expect(diasDe(0, 0)).toBeNull();
   });
 });
+
+import { atrasoDisparo } from '../src/app/model';
+describe('atraso do disparo', () => {
+  const base = { tor: 100, toy: 300, tog: 400, adu: 10 } as any;
+  it('sem atraso quando o fluxo está no amarelo alto ou não há disparo', () => {
+    expect(atrasoDisparo({ ...base, fl: 350, sug: 0 }).dias).toBe(0);
+  });
+  it('dias = (TOY − FL) / ADU, nível pelo vermelho', () => {
+    const a = atrasoDisparo({ ...base, fl: 200, sug: 200 });
+    expect(a.dias).toBe(10); expect(a.excedente).toBe(100); expect(a.xVerde).toBe(2); expect(a.nivel).toBe('alerta');
+    expect(atrasoDisparo({ ...base, fl: 50, sug: 350 }).nivel).toBe('critico');
+  });
+});

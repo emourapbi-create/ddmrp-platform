@@ -1,6 +1,6 @@
 import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
-import { alertaEstoque, type Alerta, type AppRow } from '../model';
+import { alertaEstoque, atrasoDisparo, type Alerta, type AppRow } from '../model';
 import type { Ctx } from './ctx';
 import {
   BufferBar, Pager, cod, SL, Select, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq,
@@ -26,8 +26,8 @@ function useFilters(prefix: string, ctx: Ctx) {
 
 /* ---------------- Planejamento ---------------- */
 
-type Sit = 'pendente' | 'ordens' | 'decididas' | 'recusada' | 'todos';
-const SITS: Array<[Sit, string]> = [['todos', 'Todos os itens'], ['ordens', 'Só itens com disparo'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
+type Sit = 'pendente' | 'ordens' | 'atrasados' | 'decididas' | 'recusada' | 'todos';
+const SITS: Array<[Sit, string]> = [['todos', 'Todos os itens'], ['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (além do verde)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
@@ -41,11 +41,12 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
 
   const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const counts = useMemo(() => {
-    const c = { itens: base.length, VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0, ordens: 0, pendente: 0, aprovada: 0, ajustada: 0, recusada: 0 } as Record<string, number>;
+    const c = { itens: base.length, VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0, ordens: 0, atrasados: 0, pendente: 0, aprovada: 0, ajustada: 0, recusada: 0 } as Record<string, number>;
     for (const r of base) {
       if (r.z) c[r.z]++;
       const s = situacao(r, ctx.decisions.get(r.m));
       if (r.sug > 0) c.ordens++;
+      if (atrasoDisparo(r).dias > 0) c.atrasados++;
       if (s) c[s]++;
     }
     return c;
@@ -55,11 +56,12 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
     const v = base.filter((r) => {
       if (z && r.z !== z) return false;
       const s = situacao(r, ctx.decisions.get(r.m));
-      return sit === 'todos' ? true : sit === 'ordens' ? r.sug > 0 : sit === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === sit;
+      return sit === 'todos' ? true : sit === 'ordens' ? r.sug > 0 : sit === 'atrasados' ? atrasoDisparo(r).dias > 0 : sit === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === sit;
     });
     return v.sort((a, b) => {
       if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;
-      const x = sortK === 'otog' ? otog(a) * (a.pu || 1) : a[sortK], y = sortK === 'otog' ? otog(b) * (b.pu || 1) : b[sortK];
+      const val = (r: AppRow) => (sortK === 'otog' ? otog(r) * (r.pu || 1) : sortK === 'atraso' ? atrasoDisparo(r).dias : r[sortK as keyof AppRow]);
+      const x = val(a), y = val(b);
       return (typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y))) * sortD;
     });
   }, [base, z, sit, sortK, sortD, ctx.decisions]);
@@ -87,7 +89,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   );
   const th = (k: SortK, label: string, n?: boolean) => (
     <th class={n ? 'n' : ''} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
-      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : k === 'otog' || k === 'sug' ? -1 : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
+      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : k === 'otog' || k === 'sug' || k === 'atraso' ? -1 : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
     </th>
   );
 
@@ -97,6 +99,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         {kpi('itens', 'Itens', () => { setZ(''); setSit('todos'); reset(); }, !z && sit === 'todos')}
         {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); setSit('todos'); reset(); }, z === zz && sit === 'todos', zz))}
         {kpi('pendente', 'Pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
+        {kpi('atrasados', 'Disparos atrasados', () => { setSit('atrasados'); setZ(''); reset(); }, sit === 'atrasados')}
         {kpi('aprovada', 'Aprovadas', () => { setSit('decididas'); reset(); }, sit === 'decididas')}
         {kpi('ajustada', 'Ajustadas', () => { setSit('decididas'); reset(); }, false)}
         {kpi('recusada', 'Recusadas', () => { setSit('recusada'); reset(); }, sit === 'recusada')}
@@ -127,7 +130,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacoplamento')}{th('camada', 'Camada · % buffer')}<th>Buffer</th>{th('fl', 'Fluxo líquido', true)}{th('tog', 'TOG', true)}{th('sug', 'Disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacoplamento')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.map((r) => {
@@ -142,10 +145,10 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 </td>
                 <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
-                <td><BufferBar r={r} /></td>
+                <td><BufferBar r={r} />{r.tog > 0 && <div class="note num">TOG {nf0.format(r.tog)} · ADU {nf.format(r.adu)}</div>}</td>
                 <td class="n">{r.tog > 0 ? <><b>{nf0.format(r.fl)}</b><div class="note">{nf0.format(r.est)} est.</div><div class="note">+ {nf0.format(r.ab)} NIP</div></> : ''}</td>
-                <td class="n">{r.tog > 0 ? nf0.format(r.tog) : ''}<div class="note">ADU {nf.format(r.adu)}</div></td>
                 <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
+                <td class="n"><Atraso r={r} /></td>
                 <td class="n">{otog(r) > 0 ? <><b class="exc">+{nf0.format(otog(r))}</b>{r.pu > 0 && <div class="note">{brl0.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide
                   ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
@@ -160,13 +163,24 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   );
 }
 
-type SortK = keyof AppRow | 'camada' | 'otog';
+type SortK = keyof AppRow | 'camada' | 'otog' | 'atraso';
 const ZORD: Record<string, number> = { VERMELHO: 0, AMARELO: 1, VERDE: 2, EXCESSO: 3 };
 /** Camada para priorizar: vermelho, amarelo, verde, excesso; sem buffer por último. */
 const camadaOrd = (r: AppRow) => (r.err || !(r.tog > 0) ? 9 : ZORD[r.z] ?? 8);
 /** Excesso sobre o topo do verde (OTOG): fluxo líquido acima do TOG. */
 const otog = (r: AppRow) => (r.tog > 0 && r.fl > r.tog ? r.fl - r.tog : 0);
 const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+
+/** Atraso do disparo em dias: fluxo líquido abaixo do TOY, sobre a ADU. */
+function Atraso({ r }: { r: AppRow }) {
+  const a = atrasoDisparo(r);
+  if (!a.dias) return <span class="note">·</span>;
+  return (
+    <span class={`atr atr-${a.nivel}`} title={`Disparo ${nf0.format(r.sug)} = ${nf.format(a.xVerde)}× o verde. Excedente ${nf0.format(a.excedente)} além do verde.${a.nivel === 'critico' ? ' Fluxo líquido já dentro do vermelho.' : ''}`}>
+      <b>{nf0.format(Math.ceil(a.dias))} d</b><small>{nf.format(a.xVerde)}× verde</small>
+    </span>
+  );
+}
 
 /** Camada atual e % do buffer (disponibilidade = estoque + NIPs, sobre o TOG). */
 function Camada({ r }: { r: AppRow }) {

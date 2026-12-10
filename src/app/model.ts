@@ -258,3 +258,13 @@ export function snapshot(id: string, rows: AppRow[]): Snapshot {
     }),
   };
 }
+
+/**
+ * Atraso do disparo: o ideal é disparar quando o fluxo líquido cruza o topo do amarelo (TOY), com um disparo do
+ * tamanho do verde. O quanto o fluxo líquido está abaixo do TOY é o disparo além do verde; em dias de consumo é o atraso.
+ */
+export function atrasoDisparo(r: AppRow): { dias: number; excedente: number; xVerde: number; nivel: '' | 'alerta' | 'critico' } {
+  if (!(r.sug > 0) || !(r.tog > 0) || r.fl >= r.toy) return { dias: 0, excedente: 0, xVerde: 0, nivel: '' };
+  const excedente = r.toy - r.fl; const verde = r.tog - r.toy;
+  return { dias: r.adu > 0 ? excedente / r.adu : 0, excedente, xVerde: verde > 0 ? r.sug / verde : 0, nivel: r.fl <= r.tor ? 'critico' : 'alerta' };
+}

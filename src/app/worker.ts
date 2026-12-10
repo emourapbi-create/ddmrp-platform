@@ -2,7 +2,7 @@
 /** Worker da aplicação: lê os XLSX do dia no navegador, roda o motor e monta o Excel de saída. */
 import * as XLSX from 'xlsx';
 import * as P from '../pipeline';
-import { toAppRow, type AppRow, type Decision } from './model';
+import { atrasoDisparo, toAppRow, type AppRow, type Decision } from './model';
 
 const post = (m: any, t?: Transferable[]) => (self as any).postMessage(m, t ?? []);
 
@@ -44,7 +44,7 @@ self.onmessage = async (ev: MessageEvent) => {
           Material: r.m, Descrição: r.d, Unidade: r.u, Planejador: r.pl, 'Origem do perfil': r.po, 'Alterado no cadastro': r.alt.join(', '), Tipo: r.t, Família: r.fam, UMB: r.umb,
           DLT: r.dlt, 'Dias demanda': r.dd, 'Tipo de dia': r.td, 'ADU ajustado': r.adu, DAF: r.daf, HML: r.hml, LMS: r.lms,
           TOR: r.tor, TOY: r.toy, TOG: r.tog, Estoque: r.est, NIPs: r.ab, 'Fluxo líquido': r.fl,
-          'Prioridade %': Math.round(r.pr * 1000) / 10, 'Custo unitário': r.pu || '', Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '',
+          'Prioridade %': Math.round(r.pr * 1000) / 10, 'Custo unitário': r.pu || '', Zona: r.z, 'NIP sugerida': r.sug || '', 'Entrega sugerida': r.sug > 0 ? r.de : '', 'Atraso disparo (dias)': atrasoDisparo(r).dias ? Math.ceil(atrasoDisparo(r).dias) : '', 'Disparo x verde': atrasoDisparo(r).xVerde ? Math.round(atrasoDisparo(r).xVerde * 10) / 10 : '', 'Excesso OTOG': r.tog > 0 && r.fl > r.tog ? Math.round(r.fl - r.tog) : '',
           Decisão: d?.st ?? (r.sug > 0 ? 'pendente' : ''), 'Qtd decidida': d && d.st !== 'recusada' ? d.q : '',
           'Entrega decidida': d && d.st !== 'recusada' ? d.de : '', Motivo: d?.mot ?? '', 'Decidido por': d ? names[d.by] ?? '' : '',
           'Decidido em': d?.at ?? '', Erro: r.err,
