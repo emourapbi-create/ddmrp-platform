@@ -17,7 +17,7 @@ self.onmessage = async (ev: MessageEvent) => {
       const custo: Map<string, number> | undefined = msg.custo ? new Map(msg.custo as Array<[string, number]>) : undefined;
       step('Lendo cadastro'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = msg.ajustes as P.PilotInputs['ajustes'];
       step('Lendo calendário');
-      const grupos: ReturnType<typeof P.parseGrupos> = []; const daf: Array<{ material: string; fator: number; inicio: Date; fim: Date }> = ((msg.daf ?? []) as Array<{ m: string; f: number; ini: string; fim: string }>).map((x) => ({ material: x.m, fator: x.f, inicio: new Date(x.ini + 'T00:00:00Z'), fim: new Date(x.fim + 'T00:00:00Z') })); const bloqueados = P.parseCalendario(f.calendario);
+      const grupos: ReturnType<typeof P.parseGrupos> = []; const daf: Array<{ material: string; fator: number; inicio: Date; fim: Date }> = ((msg.daf ?? []) as Array<{ m: string; f: number; ini: string; fim: string }>).map((x) => ({ material: x.m, fator: x.f, inicio: new Date(x.ini + 'T00:00:00Z'), fim: new Date(x.fim + 'T00:00:00Z') })); const bloqueados = new Set<string>(((msg.calendario ?? []) as Array<{ d: string }>).map((x) => x.d));
       step('Lendo estrutura'); const estrutura = P.parseEstrutura(f.estrutura);
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
@@ -53,6 +53,8 @@ self.onmessage = async (ev: MessageEvent) => {
         custo = mats.map((m) => [m, Math.round((c.get(m) ?? 0) * 1e4) / 1e4]);
       }
       post({ type: 'done', rows, custo });
+    } else if (msg.type === 'calendario') {
+      post({ type: 'done', rows: [...P.parseCalendario(msg.file)].sort().map((d) => ({ d })) });
     } else if (msg.type === 'daf') {
       // Importação do cadastro de DAF (mesmo layout do daf.xlsx do modelo antigo).
       const iso = (d: Date) => d.toISOString().slice(0, 10);

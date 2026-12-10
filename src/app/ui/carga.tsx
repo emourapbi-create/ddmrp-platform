@@ -5,7 +5,6 @@ import { ZL, ZONES, fd, nf0, today } from './parts';
 export const NEED: Array<[string, string]> = [
   ['cadastro', 'cadastro.xlsx'], ['demanda', 'demanda.xlsx'], ['estrutura', 'estrutura.xlsx'], ['estoque', 'estoque.xlsx'],
   ['kanban', 'kanban lift.xlsx'], ['nips', 'nips.xlsx'],
-  ['calendario', 'calendario.xlsx'],
 ];
 /** Opcionais: sem eles o cálculo roda, mas as análises em valor ficam zeradas. */
 export const OPT: Array<[string, string]> = [['ops', 'ops.xlsx'], ['ocs', 'ocs.xlsx']];

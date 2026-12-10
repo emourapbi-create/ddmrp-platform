@@ -43,8 +43,10 @@ export interface Grupo { id: string; nome: string; planejadores: string[]; usuar
 export interface LimiteDias { u: string; t: string; dias: number }
 /** Cadastro de DAF: fator de ajuste de demanda por item com vigência (datas AAAA-MM-DD, inclusivas). */
 export interface DafCad { m: string; f: number; ini: string; fim: string; u?: string; obs?: string }
-export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[] }
-export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [] });
+/** Dia bloqueado do calendário (feriado, férias coletivas): não conta no horizonte do ADU nem como data de entrega. */
+export interface DiaBloqueado { d: string; obs?: string }
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [] });
 /** Situação de uma linha de DAF na data: vigente, futura ou vencida. */
 export const dafSituacao = (x: DafCad, dia: string): 'vigente' | 'futuro' | 'vencido' => (dia < x.ini ? 'futuro' : dia > x.fim ? 'vencido' : 'vigente');
 

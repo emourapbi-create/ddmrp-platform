@@ -143,7 +143,7 @@ function App() {
     onStep('Lendo parâmetros dos itens');
     const aj = await store!.loadAjustes();
     if (!aj.rows.length) throw new Error('Sem parâmetros dos itens cadastrados. Importe a base em Governança › Cadastros › Parâmetros dos itens.');
-    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
+    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf, calendario: config.calendario, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
     return m.rows as AppRow[];
   };
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
@@ -205,6 +205,7 @@ function App() {
       const m = await callWorker({ type: 'ajustes', ajustes: fs.ajustes ? await fs.ajustes.arrayBuffer() : undefined, custo: fs.custo ? await fs.custo.arrayBuffer() : undefined, materiais }, [], onStep);
       return { rows: m.rows, custo: m.custo };
     },
+    lerCalendario: async (f) => (await callWorker({ type: 'calendario', file: await f.arrayBuffer() })).rows,
     lerDaf: async (f) => (await callWorker({ type: 'daf', file: await f.arrayBuffer() })).rows,
     searchUsers: async (q) => {
       const u = caps.current.user;
