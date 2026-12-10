@@ -60,9 +60,10 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
     await recarrega(); setImp(null); setImpT(null);
   }, ok);
   /** Lê ajustes.xlsx e/ou custo.xlsx. Só ajustes: troca os parâmetros e mantém os custos salvos. Só custo: atualiza o custo dos itens do cadastro. */
-  const ler = (files: File[]) => {
-    const custoF = files.find((x) => /custo/i.test(x.name)); const ajF = files.find((x) => x !== custoF);
-    if (!custoF && !ajF) return;
+  const ler = (kind: 'ajustes' | 'custo', file?: File | null) => {
+    if (!file) return;
+    const custoF = kind === 'custo' ? file : undefined, ajF = kind === 'ajustes' ? file : undefined;
+    const files = [file];
     sv.run(async () => {
       const r = await ctx.lerAjustes({ ajustes: ajF, custo: custoF }, orig.map((a) => a.m), (t) => sv.setMsg(t));
       const puVelho = new Map(orig.map((a) => [a.m, a.pu ?? 0]));
@@ -104,9 +105,12 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
         <div class="kpi"><b class="sm">{meta?.at ? fdt(meta.at) : '·'}</b><span>{meta ? `Atualizado por ${ctx.name(meta.by)}` : 'Sem base importada'}</span></div>
       </div>
       {!sv.ro && <div class="dafimp">
-        <label class="btnfile">Atualizar base (ajustes.xlsx e custo.xlsx)<input type="file" multiple accept=".xlsx,.xls" onChange={(e) => { ler([...((e.target as HTMLInputElement).files ?? [])]); (e.target as HTMLInputElement).value = ''; }} /></label>
-        <span class="note">Selecione os dois arquivos juntos para sobrepor a base salva. Só o ajustes.xlsx troca os parâmetros e mantém os custos; só o custo.xlsx atualiza o custo standard (Prç.standard ÷ por) dos itens do cadastro.</span>
-        <label class="btnfile">Importar terceirizados (tercerizados.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { lerT((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
+        <div class="imps">
+          <label class="btnfile">1. Parâmetros (ajustes.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { ler('ajustes', (e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
+          <label class="btnfile">2. Custo standard (custo.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { ler('custo', (e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
+          <label class="btnfile">3. Terceirizados (tercerizados.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { lerT((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
+        </div>
+        <span class="note">Cada botão atualiza só a sua parte e mantém o resto: parâmetros substituem a lista de itens e os lead times (custos e terceirizados ficam); custo atualiza o custo standard (Prç.standard ÷ por); terceirizados marcam os itens da lista e alertam os sem LT terc.</span>
         {impT && <div class="impok">
           <span><b>{nf0.format(impT.n)}</b> itens do cadastro estão na lista de {nf0.format(impT.lista)} terceirizados ({nf0.format(impT.nDd)} DDMRP; {nf0.format(impT.novos)} novos, {nf0.format(impT.saem)} deixam de ser).
             {impT.alerta.length > 0 && <><br /><b class="atr-t">Alerta: {nf0.format(impT.alerta.length)} itens DDMRP terceirizados estão com LT terc. zerado</b>, então o DLT não inclui o tempo no terceiro: {impT.alerta.slice(0, 8).map((a) => cod(a.m)).join(', ')}{impT.alerta.length > 8 ? '…' : ''}.</>} Confirmar?</span>
