@@ -12,7 +12,7 @@ export function OrdensItem({ r, hoje }: { r: AppRow; hoje: string }) {
   return (
     <div class="ords2">
       <Quadro titulo="NIPs (planejamento)" cls="q-nip" lista={nips} hoje={hoje} umb={r.umb} vazio="Sem NIPs em aberto." />
-      <Quadro titulo="Ordens (OP e OC)" cls="q-ord" lista={ords} hoje={hoje} umb={r.umb} tipo
+      <Quadro titulo="Ordens" cls="q-ord" lista={ords} hoje={hoje} umb={r.umb} tipo
         vazio={r.op == null ? 'Ordens de produção e compra não vieram na carga desta rodada.' : 'Sem OPs nem OCs em aberto.'} />
     </div>
   );
