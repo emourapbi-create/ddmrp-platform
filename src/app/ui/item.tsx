@@ -1,3 +1,4 @@
+import { OrdensItem } from './ordens';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ajustaLote, validaDecisao, type AppRow, type Decision, type ItemEdit, type Status } from '../model';
 import { validaPerfil, type FactorProfile, type ItemParams } from '../../engine';
@@ -48,6 +49,10 @@ export function ItemDrawer({ r, ctx, onClose }: { r: AppRow; ctx: Ctx; onClose: 
           <DemandChart r={r} inicio={ctx.runId} />
         </section>
 
+        <section>
+          <h3>NIPs e ordens em aberto</h3>
+          <OrdensItem r={r} hoje={ctx.runId} />
+        </section>
         <section>
           <h3>Parâmetros e posição</h3>
           <dl class="facts">

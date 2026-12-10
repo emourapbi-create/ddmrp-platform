@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { indAdd, indPct, indZero, type AppRow, type Ind } from '../model';
 import type { Ctx } from './ctx';
-import { joinSel, nf0 } from './parts';
+import { nf0 } from './parts';
 import { TIPO_LABEL } from './perfis';
 
 const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
@@ -44,8 +44,8 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
     const u = n.u ?? escopo.u, t = n.t ?? escopo.t, pl = n.pl ?? escopo.pl;
     if (k === 'otog') ctx.nav('planejamento', { 'p.u': u, 'p.t': t, 'p.pl': pl, 'p.z': 'EXCESSO', 'p.sit': '', 'p.sort': 'otog', 'p.dir': '-1' });
     else if (k === 'disp') ctx.nav('planejamento', { 'p.u': u, 'p.t': t, 'p.pl': pl, 'p.z': '', 'p.sit': 'atrasados', 'p.sort': 'atraso', 'p.dir': '-1' });
-    else if (k === 'crit') ctx.nav('execucao', { 'e.u': u, 'e.t': t, 'e.pl': pl, 'e.st': joinSel(['ruptura', 'critico']) });
-    else if (k === 'exc') ctx.nav('execucao', { 'e.u': u, 'e.t': t, 'e.pl': pl, 'e.st': 'excesso' });
+    else if (k === 'crit') ctx.nav('execucao', { 'e.u': u, 'e.t': t, 'e.pl': pl, 'e.v': 'falta' });
+    else if (k === 'exc') ctx.nav('execucao', { 'e.u': u, 'e.t': t, 'e.pl': pl, 'e.v': 'banda', 'e.st': 'excesso' });
     else ctx.nav('aderencia', { 'd.u': u, 'd.t': t, 'd.pl': pl, 'd.st': 'corte' });
   };
   const sub = (o: Ind, k: Met) =>

@@ -48,11 +48,11 @@ for (const it of items) {
 save('demanda.xlsx', cart, 'Data');
 save('estoque.xlsx', items.flatMap((it) => (rnd() < 0.1 ? [] : [{ Material: it.mat, Depósito: 'D001', 'Utilização livre': Math.floor(rnd() * (it.tipo === 'MATERIA-PRIMA' ? 4000 : 300)), 'Controle qualidade': rnd() < 0.1 ? 10 : 0 }])));
 save('kanban lift.xlsx', [{ Material: String(Number(items[2].mat)), 'Qtd.Kanban': 5 }]);
-save('nips.xlsx', items.flatMap((it) => (rnd() < 0.25 ? [{ Material: it.mat, 'Qtd.plan.': 10 + Math.floor(rnd() * 200) }] : [])));
+save('nips.xlsx', items.flatMap((it) => (rnd() < 0.25 ? [{ Material: it.mat, 'Qtd.plan.': 10 + Math.floor(rnd() * 200), 'PlanoNeces.': `DDPMP${60000 + Math.floor(rnd() * 9999)}`, 'Rem/FimBas': day(Math.floor(rnd() * 30) - 10) }] : [])));
 console.log(`Pasta fictícia em ${dir}: ${N} itens, ${cart.length} linhas de carteira.`);
 // Ordens abertas no SAP (OPs para fabricados, OCs para comprados), para a aderência.
 save('ops.xlsx', items.filter((it) => it.tipo !== 'MATERIA-PRIMA' && rnd() < 0.5).map((it, i) => {
   const q = pick([50, 100, 200, 400]); const f = Math.floor(q * pick([0, 0, 0.3, 0.6]));
-  return { Material: it.mat, 'Tipo de ordem': pick(['ZDD1', 'ZDD1', 'ZPP2']), 'Quantidade da ordem': q, 'Qtd.fornecida': f, 'Quantidade de refugo confirmada': 0, Ordem: String(10000000000 + i) };
+  return { Material: it.mat, 'Tipo de ordem': pick(['ZDD1', 'ZDD1', 'ZPP2']), 'Quantidade da ordem': q, 'Qtd.fornecida': f, 'Quantidade de refugo confirmada': 0, Ordem: String(10000000000 + i), 'Data de conclusão base': day(Math.floor(rnd() * 30) - 12) };
 }));
-save('ocs.xlsx', items.filter((it) => it.tipo === 'MATERIA-PRIMA' && rnd() < 0.5).map((it, i) => ({ Pedido: String(4500000000 + i), Material: it.mat, 'Entrada/Nec.': pick([20, 50, 100, 300]) })));
+save('ocs.xlsx', items.filter((it) => it.tipo === 'MATERIA-PRIMA' && rnd() < 0.5).map((it, i) => ({ Pedido: String(4500000000 + i), Item: '10', Material: it.mat, 'Entrada/Nec.': pick([20, 50, 100, 300]), 'Rem/FimBas': day(Math.floor(rnd() * 30) - 8), 'Nome do Fornecedor': pick(['Fornecedor A', 'Fornecedor B', 'Fornecedor C']) })));

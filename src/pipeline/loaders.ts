@@ -14,6 +14,8 @@ export function readSheet(data: ArrayBuffer | Uint8Array, sheet?: string): Row[]
 }
 const num = (v: any) => (v == null || v === '' ? 0 : Number(v));
 const str = (v: any) => (v == null ? '' : String(v).trim());
+/** Data do Excel (lida com cellDates) como AAAA-MM-DD; vazio se não houver. */
+const dk = (v: any) => (v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : '');
 const date = (v: any) => (v instanceof Date ? new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate())) : null);
 
 /** Confere se as colunas esperadas existem, para falhar com mensagem clara se o layout do SAP mudar. */
@@ -103,7 +105,7 @@ export function parseKanban(d: ArrayBuffer | Uint8Array): Map<string, number> {
 export function parseNips(d: ArrayBuffer | Uint8Array): NipRow[] {
   const rows = readSheet(d);
   requireCols(rows, 'nips', ['Material', 'Qtd.plan.']);
-  return rows.map((r) => ({ material: str(r.Material), qtd: num(r['Qtd.plan.']) }));
+  return rows.map((r) => ({ material: str(r.Material), qtd: num(r['Qtd.plan.']), nip: str(r['PlanoNeces.']), data: dk(r['Rem/FimBas']) }));
 }
 
 /**
@@ -127,7 +129,9 @@ export function parseCusto(d: ArrayBuffer | Uint8Array): Map<string, number> {
 }
 
 /** Saldo em aberto de ordens por material: OPs (separando as ordens DDMRP, tipos ZDD*) e OCs. */
-export interface OrdensAbertas { op: number; opDD: number; oc: number }
+export interface OrdensAbertas { op: number; opDD: number; oc: number; lista: OrdemAberta[] }
+/** Uma ordem em aberto: OP (número, conclusão base, tipo) ou OC (pedido/item, remessa, fornecedor). */
+export interface OrdemAberta { k: 'OP' | 'OC'; n: string; d: string; q: number; x: string }
 
 /**
  * OPs abertas (ops.XLSX): saldo = quantidade da ordem − fornecida − refugo confirmado (mínimo 0).
@@ -140,8 +144,10 @@ export function parseOps(d: ArrayBuffer | Uint8Array, out = new Map<string, Orde
     const m = str(r.Material); if (!m) continue;
     const q = Math.max(0, num(r['Quantidade da ordem']) - num(r['Qtd.fornecida']) - num(r['Quantidade de refugo confirmada']));
     if (!q) continue;
-    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0 };
-    o.op += q; if (/^ZDD/i.test(str(r['Tipo de ordem']))) o.opDD += q;
+    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0, lista: [] };
+    const tipo = str(r['Tipo de ordem']);
+    o.op += q; if (/^ZDD/i.test(tipo)) o.opDD += q;
+    o.lista.push({ k: 'OP', n: str(r.Ordem), d: dk(r['Data de conclusão base']), q, x: tipo });
     out.set(m, o);
   }
   return out;
@@ -154,8 +160,10 @@ export function parseOcs(d: ArrayBuffer | Uint8Array, out = new Map<string, Orde
   for (const r of rows) {
     const m = str(r.Material); const q = num(r['Entrada/Nec.']);
     if (!m || !q) continue;
-    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0 };
+    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0, lista: [] };
     o.oc += q; out.set(m, o);
+    const it = str(r.Item);
+    o.lista.push({ k: 'OC', n: str(r.Pedido) + (it ? `/${it}` : ''), d: dk(r['Rem/FimBas']), q, x: str(r['Nome do Fornecedor']) });
   }
   return out;
 }

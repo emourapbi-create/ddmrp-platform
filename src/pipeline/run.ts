@@ -41,6 +41,10 @@ export interface PilotRow extends BufferResult {
   preco: number;
   /** Saldo de OPs/OCs abertas; null quando os relatórios de ordens não foram informados. */
   ordens: OrdensAbertas | null;
+  /** NIPs abertas do item, com número e data de entrega. */
+  nipsLista: Array<{ n: string; d: string; q: number }>;
+  /** Quantidade com data de entrega antes da data de referência (NIPs, OPs, OCs); OP/OC null sem relatórios de ordens. */
+  atrasos: { nip: number; op: number | null; oc: number | null };
   erro?: string;
 }
 
@@ -52,6 +56,10 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
   const dem = dailyDemand(inp.carteira, explosionFactors(inp.estrutura));
   const est = stockByItem(inp.estoque, inp.kanban);
   const nips = nipsByItem(inp.nips);
+  const nipsLista = new Map<string, NipRow[]>();
+  for (const x of inp.nips) if (x.qtd) (nipsLista.get(x.material) ?? nipsLista.set(x.material, []).get(x.material)!).push(x);
+  const hojeK = inp.hoje.toISOString().slice(0, 10);
+  const atrasada = (d?: string) => !!d && d < hojeK;
   const cadastroParams = new Map(inp.ajustes.map((a) => [a.material, { diasDemanda: a.diasDemanda, tipoDia: a.tipoDia }]));
   const horizontes = new Map<string, string[]>();
   // O horizonte do ADU começa no dia seguinte à data de referência: a carteira do próprio dia não entra (igual ao modelo de referência).
@@ -78,7 +86,15 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
     const base = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
-      ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0 }) : null };
+      ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
+      nipsLista: (nipsLista.get(it.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
+      atrasos: { nip: 0, op: null as number | null, oc: null as number | null } };
+    const ol = base.ordens?.lista ?? [];
+    base.atrasos = {
+      nip: base.nipsLista.reduce((s, x) => s + (atrasada(x.d) ? x.q : 0), 0),
+      op: base.ordens ? ol.reduce((s, x) => s + (x.k === 'OP' && atrasada(x.d) ? x.q : 0), 0) : null,
+      oc: base.ordens ? ol.reduce((s, x) => s + (x.k === 'OC' && atrasada(x.d) ? x.q : 0), 0) : null,
+    };
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,

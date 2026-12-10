@@ -29,6 +29,10 @@ export interface AppRow {
   pu: number;
   /** Saldo de OPs (total e só DDMRP) e de OCs abertas; null = relatórios de ordens não informados na carga. */
   op: number | null; opd: number | null; oc: number | null;
+  /** Quantidade em atraso (entrega antes da data da rodada): NIPs, OPs e OCs; null sem relatórios de ordens. */
+  na?: number; opa?: number | null; oca?: number | null;
+  /** NIPs e ordens abertas do item: [N = NIP | P = OP | C = OC, número, entrega AAAA-MM-DD, quantidade, tipo/fornecedor]. */
+  od?: Array<[string, string, string, number, string]>;
 }
 
 /** Grupo de planejamento: reúne planejadores MRP do SAP e os usuários que trabalham com eles. */
@@ -82,6 +86,11 @@ export function toAppRow(r: PilotRow): AppRow {
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
     pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
+    na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),
+    od: [
+      ...(r.nipsLista ?? []).map((x) => ['N', x.n, x.d, r2(x.q), ''] as [string, string, string, number, string]),
+      ...(r.ordens?.lista ?? []).map((x) => [x.k === 'OP' ? 'P' : 'C', x.n, x.d, r2(x.q), x.x.slice(0, 40)] as [string, string, string, number, string]),
+    ].sort((a, b) => a[2].localeCompare(b[2])),
   };
 }
 
