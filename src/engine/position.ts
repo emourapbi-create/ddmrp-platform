@@ -4,9 +4,9 @@
  *    (linhas sem depósito no relatório são totais do centro e duplicariam o saldo).
  *    Desse total sai a quantidade em kanban do Lift (kanban lift.xlsx), sem ficar negativo.
  *  - Ordens abertas = apenas NIPs (Qtd.plan. do relatório nips). OPs e OCs ficam fora por ora.
- *  - Demanda qualificada = carteira (própria + explodida) em atraso + do dia. Sem picos e sem reservas.
+ *  - Demanda qualificada = carteira (própria + explodida) do dia. Sem atraso (é questão de entrega,
+ *    não de consumo), sem picos e sem reservas.
  */
-import { pastDue } from './demand';
 
 export interface StockRow { material: string; deposito: string | null; livre: number; qualidade: number }
 export interface NipRow { material: string; qtd: number }
@@ -37,6 +37,5 @@ export function nipsByItem(rows: NipRow[]): Map<string, number> {
 }
 
 export function qualifiedDemand(byDay: Map<string, number> | undefined, hoje: Date): number {
-  const k = hoje.toISOString().slice(0, 10);
-  return pastDue(byDay, hoje) + (byDay?.get(k) ?? 0);
+  return byDay?.get(hoje.toISOString().slice(0, 10)) ?? 0;
 }

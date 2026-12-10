@@ -20,8 +20,8 @@ describe('posição', () => {
   it('NIPs somadas por item', () => {
     expect(nipsByItem([{ material: 'A', qtd: 2 }, { material: 'A', qtd: 3 }]).get('A')).toBe(5);
   });
-  it('demanda qualificada = atraso + hoje', () => {
+  it('demanda qualificada = só a do dia, sem atraso', () => {
     const m = new Map([['2026-12-01', 2], ['2026-12-09', 5], ['2026-12-10', 7]]);
-    expect(qualifiedDemand(m, new Date('2026-12-09T00:00:00Z'))).toBe(7);
+    expect(qualifiedDemand(m, new Date('2026-12-09T00:00:00Z'))).toBe(5);
   });
 });

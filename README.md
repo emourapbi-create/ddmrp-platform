@@ -28,7 +28,7 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 ## Posição (piloto)
 - Estoque = Utilização livre + Controle de qualidade, só linhas com depósito, menos a quantidade em kanban do Lift (kanban lift.xlsx), mínimo zero.
 - Ordens abertas = apenas NIPs (nips.XLSX). OPs e OCs ficam fora por ora.
-- Demanda qualificada = carteira (própria + explodida) em atraso + do dia.
+- Demanda qualificada = carteira (própria + explodida) do dia. Atraso não entra no ADU nem no fluxo líquido.
 
 ## Fora do escopo por enquanto
 - Demanda de pico (picos qualificados) não entra no fluxo líquido.
