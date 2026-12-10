@@ -143,13 +143,13 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
                 <td><BufferBar r={r} /></td>
-                <td class="n">{r.tog > 0 ? <><b>{nf0.format(r.fl)}</b><div class="note">{nf0.format(r.est)} est. + {nf0.format(r.ab)} NIP</div></> : ''}</td>
+                <td class="n">{r.tog > 0 ? <><b>{nf0.format(r.fl)}</b><div class="note">{nf0.format(r.est)} est.</div><div class="note">+ {nf0.format(r.ab)} NIP</div></> : ''}</td>
                 <td class="n">{r.tog > 0 ? nf0.format(r.tog) : ''}<div class="note">ADU {nf.format(r.adu)}</div></td>
                 <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
-                <td class="n">{otog(r) > 0 ? <><b class="exc">+{nf0.format(otog(r))}</b><div class="note">{r.pu > 0 ? brl0.format(otog(r) * r.pu) : ''}{r.adu > 0 ? `${r.pu > 0 ? ' · ' : ''}${nf0.format(otog(r) / r.adu)} d` : ''}</div></> : <span class="note">·</span>}</td>
+                <td class="n">{otog(r) > 0 ? <><b class="exc">+{nf0.format(otog(r))}</b>{r.pu > 0 && <div class="note">{brl0.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide
                   ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
-                  : <button type="button" class="sm" onClick={() => ctx.open(r.m)}>Abrir</button>}</td>
+                  : null}</td>
               </tr>
             );
           }) : <tr><td colSpan={12} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
