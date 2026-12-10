@@ -96,7 +96,7 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <p class="note">Parâmetros de cada item: lead times, ciclos, horizonte do ADU, se o item entra no cálculo DDMRP e o custo standard usado em todos os valores em R$. Este cadastro substitui o ajustes.xlsx e o custo.xlsx da carga do dia.
-        O DLT do item soma estes lead times com TEM e PEP do cadastro SAP. Ajustes feitos na ficha de um item continuam valendo por cima deste cadastro.</p>
+        O DLT do item soma estes lead times com PEP e TEM do cadastro SAP (coluna DLT: cadastro + SAP, da última rodada). Ajustes feitos na ficha de um item continuam valendo por cima deste cadastro.</p>
       <div class="kpis k7">
         <div class="kpi"><b>{nf0.format(list.length)}</b><span>Itens no cadastro</span></div>
         {CALCS.map(([k]) => <button type="button" class={`kpi ${calc === k ? 'sel' : ''}`} aria-pressed={calc === k} onClick={() => { setCalc(calc === k ? '' : k); setPage(0); }}><b>{nf0.format(cnt[k] ?? 0)}</b><span>{k}</span></button>)}
@@ -132,8 +132,8 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
       </div>
       {carregando ? <p class="empty" role="status">Carregando o cadastro…</p> : <>
         <div class="scroll"><table class="ajt">
-          <colgroup><col style={{ width: '18%' }} /><col style={{ width: '8.5%' }} />{NUMK.map(() => <col />)}<col style={{ width: '5%' }} /><col style={{ width: '9.5%' }} /><col style={{ width: '4.5%' }} /><col style={{ width: '8%' }} />{!sv.ro && <col style={{ width: '40px' }} />}</colgroup>
-          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="LT fab + nest + terc + ciclo DDMRP + LT PMP (sem TEM e PEP do SAP)">Soma LT</th><th class="n" title="Custo standard por unidade (R$)">Custo std</th><th title="Terceirizado (tercerizados.xlsx)">Terc.</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
+          <colgroup><col style={{ width: '16%' }} /><col style={{ width: '8.5%' }} />{NUMK.map(() => <col />)}<col style={{ width: '7%' }} /><col style={{ width: '9.5%' }} /><col style={{ width: '4.5%' }} /><col style={{ width: '8%' }} />{!sv.ro && <col style={{ width: '40px' }} />}</colgroup>
+          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="DLT = LT deste cadastro (fab + nest + terc + ciclo DDMRP + LT PMP) + PEP + TEM do cadastro SAP (da última rodada)">DLT · cad. + SAP</th><th class="n" title="Custo standard por unidade (R$)">Custo std</th><th title="Terceirizado (tercerizados.xlsx)">Terc.</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
           <tbody>
             {slice.length ? slice.map(({ a, i }) => {
               const r = rowOf.get(a.m);
@@ -143,7 +143,12 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
                     <div class="it2" title={a.d ?? r?.d}>{r?.u && <b class="un">{r.u} · </b>}{a.d ?? r?.d ?? ''}</div></td>
                   <td>{sv.ro ? a.calc : <select aria-label={`Calcular ${cod(a.m)}`} value={a.calc} onChange={(e) => upd(i, { calc: (e.target as HTMLSelectElement).value })}>{CALCS.map(([k, l]) => <option value={k}>{l}</option>)}</select>}</td>
                   {NUMK.map(([k, l]) => <td class="n">{sv.ro ? nf0.format(a[k] as number) : <input class={`qtd ${k === 'ltTerc' && tercSemLt(a) ? 'semc' : ''}`} title={k === 'ltTerc' && tercSemLt(a) ? 'Item terceirizado sem lead time de terceiro' : undefined} inputMode="decimal" aria-label={`${l} de ${cod(a.m)}`} value={String(a[k])} onChange={(e) => upd(i, { [k]: num((e.target as HTMLInputElement).value) } as any)} />}</td>)}
-                  <td class="n"><b>{nf0.format(dlt(a))}</b></td>
+                  <td class="n">{(() => {
+                    const sap = r ? (r.lt[4] ?? 0) + (r.lt[5] ?? 0) : null;
+                    return <span class="dltc" title={r ? `Cadastro ${nf0.format(dlt(a))} + PEP ${nf0.format(r.lt[5] ?? 0)} + TEM ${nf0.format(r.lt[4] ?? 0)} (SAP)` : 'Item fora da rodada: sem PEP/TEM do SAP'}>
+                      <b>{sap == null ? nf0.format(dlt(a)) : nf0.format(dlt(a) + sap)}</b>
+                      <small>{nf0.format(dlt(a))} + {sap == null ? '·' : nf0.format(sap)}</small></span>;
+                  })()}</td>
                   <td class="n">{sv.ro ? ((a.pu ?? 0) > 0 ? brl2.format(a.pu!) : <span class="note">sem custo</span>) : <input class={`qtd ${(a.pu ?? 0) > 0 ? '' : 'semc'}`} inputMode="decimal" aria-label={`Custo standard de ${cod(a.m)}`} placeholder="sem custo" value={(a.pu ?? 0) > 0 ? String(a.pu).replace('.', ',') : ''}
                     onChange={(e) => { const n = num((e.target as HTMLInputElement).value); const { pu: _, ...x } = a; setList(list.map((y, j) => (j === i ? (n > 0 ? { ...x, pu: n } : x) : y))); }} />}</td>
                   <td class="ctr">{sv.ro ? (a.terc ? 'Sim' : '') : <input type="checkbox" aria-label={`${cod(a.m)} terceirizado`} checked={!!a.terc} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const { terc: _t, ...x } = a; setList(list.map((y, j) => (j === i ? (on ? { ...x, terc: true } : x) : y))); }} />}</td>
