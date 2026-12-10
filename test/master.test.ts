@@ -39,6 +39,7 @@ describe('parâmetros do item', () => {
   it('acha a coluna do planejador MRP no cadastro', () => {
     expect(planejadorCol({ Material: 1, 'Planejador MRP': 'A01' })).toBe('Planejador MRP');
     expect(planejadorCol({ Material: 1, PlnjMRP: 'A01' })).toBe('PlnjMRP');
+    expect(planejadorCol({ Material: 1, GMRP: '0040', PlMRP: '505' })).toBe('PlMRP'); // layout real do cadastro (09/12/2026)
     expect(planejadorCol({ Material: 1 })).toBeUndefined();
   });
 });
