@@ -7,6 +7,7 @@ import { Multi, NONE, cod, fd, has, nf0, nf3, sel as selOf, today, uniq } from '
 import { TIPO_LABEL } from './perfis';
 import { brlC, brl0, nc, useFilters } from './views';
 
+type SK = '' | 'm' | 'pl' | 't' | 'f' | 'ini' | 'fim' | 'sit' | 'imp' | 'obs';
 const SIT_DAF: Record<string, string> = { vigente: 'Vigente', futuro: 'Futuro', vencido: 'Vencido' };
 const SITS: Array<[string, string]> = [['vigente', 'Vigentes'], ['futuro', 'Futuros'], ['vencido', 'Vencidos']];
 const pct1 = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 2 });
@@ -25,7 +26,8 @@ export function Daf({ ctx }: { ctx: Ctx }) {
   const [aberto, setAberto] = useState(-1);
   const [imp, setImp] = useState<DafCad[] | null>(null);
   const [novo, setNovo] = useState({ m: '', f: '', ini: today(), fim: '', obs: '' });
-  const [sortV, setSortV] = useState(false);
+  const [sortK, setSortK] = useState<SK>('');
+  const [sortD, setSortD] = useState(1);
   const dia = ctx.runId || today();
   const rowOf = useMemo(() => new Map(ctx.rows.map((r) => [r.m, r])), [ctx.rows]);
   const dirty = JSON.stringify(list) !== JSON.stringify(ctx.config.daf ?? []);
@@ -38,9 +40,23 @@ export function Daf({ ctx }: { ctx: Ctx }) {
       // Item fora da rodada: só aparece sem filtros de planejador/unidade/desacoplamento.
       return !filtrado && (!f.q || cod(x.m).includes(f.q.trim().replace(/^0+/, '')) || (x.u ?? '').toLowerCase().includes(f.q.toLowerCase()));
     });
-    const dv = (e: { x: DafCad; r?: AppRow }) => (e.r && e.r.pu > 0 ? Math.abs(impacto(e.r, e.x.f).com.tog - impacto(e.r, e.x.f).sem.tog) * e.r.pu : -1);
-    return sortV ? v.sort((a, b) => dv(b) - dv(a)) : v;
-  }, [list, rowOf, sit, f.q, f.u, f.t, f.pl, ctx.meus, dia, sortV]);
+    if (!sortK) return v;
+    const val = ({ x, r }: { x: DafCad; r?: AppRow }): number | string => {
+      switch (sortK) {
+        case 'm': return cod(x.m); case 'pl': return r?.pl ?? ''; case 't': return r ? TIPO_LABEL[r.t] ?? r.t : '';
+        case 'f': return x.f; case 'ini': return x.ini; case 'fim': return x.fim; case 'sit': return dafSituacao(x, dia);
+        case 'obs': return x.obs ?? '';
+        case 'imp': { if (!r || !(r.pu > 0) || r.err) return -Infinity; const i = impacto(r, x.f); return (i.com.tog - i.sem.tog) * r.pu; }
+      }
+      return '';
+    };
+    return v.sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? (x === y ? 0 : x - (y as number)) : String(x).localeCompare(String(y), 'pt-BR')) * sortD; });
+  }, [list, rowOf, sit, f.q, f.u, f.t, f.pl, ctx.meus, dia, sortK, sortD]);
+  const th = (k: Exclude<SK, ''>, label: string, n?: boolean) => (
+    <th class={n ? 'n' : ''} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : n ? -1 : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
+    </th>
+  );
 
   /** Totais das linhas filtradas, a custo: diferença no TOG, no estoque médio e no ADU. */
   const tot = useMemo(() => {
@@ -132,8 +148,8 @@ export function Daf({ ctx }: { ctx: Ctx }) {
           {!sv.ro && <col style={{ width: '40px' }} />}<col style={{ width: '40px' }} />
         </colgroup>
         <thead><tr>
-          <th>Item · unidade</th><th>Planej.</th><th>Desacopl.</th><th class="n">DAF</th><th>Início</th><th>Fim</th><th>Vigência</th>
-          <th class="n"><button type="button" class="thb" onClick={() => setSortV(!sortV)}>Impacto TOG{sortV ? ' ↓' : ''}</button></th><th>Observação</th>
+          {th('m', 'Item · unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('f', 'DAF', true)}{th('ini', 'Início')}{th('fim', 'Fim')}{th('sit', 'Vigência')}
+          {th('imp', 'Impacto TOG', true)}{th('obs', 'Observação')}
           {!sv.ro && <th class="act"><span class="sr">Remover</span></th>}<th class="act"><span class="sr">Impacto</span></th>
         </tr></thead>
         <tbody>
