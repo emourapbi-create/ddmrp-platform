@@ -47,7 +47,7 @@ export function Disparos({ ctx }: { ctx: Ctx }) {
 
   const val = (r: AppRow, k: DK): number | string =>
     k === 'm' ? r[k] : k === 'adu' ? (r.daf !== 1 ? 1e12 : 0) + r.adu : k === 'camada' ? camadaOrd(r) * 10 + r.pr : k === 'fl' ? r.fl : k === 'sug' ? r.sug : k === 'qtd' ? qVale(r)
-      : k === 'valor' ? qVale(r) * (r.pu || 0) + qVale(r) * 1e-9 : k === 'dias' ? Math.min(diasCobertura(qVale(r), r.adu), 1e9) : atrasoDisparo(r).valor || atrasoDisparo(r).excedente * 1e-6;
+      : k === 'valor' ? qVale(r) * (r.pu || 0) + qVale(r) * 1e-9 : k === 'dias' ? Math.min(diasCobertura(qVale(r), r.adu), 1e9) : (() => { const x = atrasoDisparo(r); return x.excedente > 0 ? Math.min(x.pctAmarelo, 1e6) + x.valor * 1e-12 : -1; })();
   const view = useMemo(() => base.filter((r) => {
     if (!sit) return true;
     if (sit === NONE) return false;
