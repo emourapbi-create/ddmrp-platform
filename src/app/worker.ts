@@ -5,19 +5,19 @@ import * as P from '../pipeline';
 import { aderencia, atrasoDisparo, toAppRow, type AppRow, type Decision } from './model';
 
 const post = (m: any, t?: Transferable[]) => (self as any).postMessage(m, t ?? []);
+/** Base do processo aberto, já descompactada (evita reenviar a cada recálculo). */
+let cache: { id: string; base: P.PilotBase } | null = null;
 
 self.onmessage = async (ev: MessageEvent) => {
   const msg = ev.data;
   try {
-    if (msg.type === 'run') {
+    if (msg.type === 'prepare') {
+      // Carga do dia: lê os relatórios e monta a base do processo (sem parâmetros) e o log de inconsistências.
       const f = msg.files as Record<string, ArrayBuffer>;
       const step = (s: string) => post({ type: 'progress', text: s });
       const hoje = new Date(msg.hoje + 'T00:00:00Z');
-      // Custo standard vem do cadastro de parâmetros dos itens.
-      const custo: Map<string, number> | undefined = msg.custo ? new Map(msg.custo as Array<[string, number]>) : undefined;
-      step('Lendo cadastro'); const cadastro = P.parseCadastro(f.cadastro); const ajustes = msg.ajustes as P.PilotInputs['ajustes'];
-      step('Lendo calendário');
-      const grupos: ReturnType<typeof P.parseGrupos> = []; const daf: Array<{ material: string; fator: number; inicio: Date; fim: Date }> = ((msg.daf ?? []) as Array<{ m: string; f: number; ini: string; fim: string }>).map((x) => ({ material: x.m, fator: x.f, inicio: new Date(x.ini + 'T00:00:00Z'), fim: new Date(x.fim + 'T00:00:00Z') })); const bloqueados = new Set<string>(((msg.calendario ?? []) as Array<{ d: string }>).map((x) => x.d));
+      const ajustes = msg.ajustes as P.PilotInputs['ajustes'];
+      step('Lendo cadastro'); const cadastro = P.parseCadastro(f.cadastro);
       step('Lendo estrutura'); const estrutura = P.parseEstrutura(f.estrutura);
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
@@ -28,13 +28,8 @@ self.onmessage = async (ev: MessageEvent) => {
         const ate = new Date(hoje.getTime() - 86_400_000).toISOString().slice(0, 10), desde = new Date(hoje.getTime() - 90 * 86_400_000).toISOString().slice(0, 10);
         const tot = f.consumo.byteLength * 7.5;
         const c = await P.parseConsumoStream(f.consumo, desde, ate, (n) => step(`Lendo consumo real ${Math.min(99, Math.round(n / tot * 100))}%`));
-        if (c.primeira > desde) post({ type: 'progress', text: `Atenção: o consumo começa em ${c.primeira}, menos de 90 dias.` });
         consumo = c.porDia;
       }
-      step('Calculando buffers');
-      const m = msg.master ?? {};
-      if (!grupos.length && !m.base?.length) throw new Error('Sem perfis de buffer cadastrados. Cadastre-os em Cadastros › Perfis de buffer.');
-      const master = { base: m.base ?? [], matriz: m.matriz ?? [], itens: new Map<string, any>(m.itens ?? []) };
       let ordens: Map<string, P.OrdensAbertas> | undefined;
       if (f.ops || f.ocs) {
         step('Lendo ordens abertas'); ordens = new Map();
@@ -42,12 +37,33 @@ self.onmessage = async (ev: MessageEvent) => {
         if (f.ocs) P.parseOcs(f.ocs, ordens);
       }
       const terceirizados = msg.terc?.length ? new Set<string>(msg.terc) : undefined;
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens, consumo, terceirizados,
-        aduFixa: (() => { const mf = new Map<string, number>(); for (const x of (msg.adufixa ?? []) as Array<{ m: string; a: number; ini: string; fim: string }>) if (x.ini <= msg.hoje && msg.hoje <= x.fim && x.a >= 0) mf.set(x.m, x.a); return mf; })() });
+      step('Montando a base do dia');
+      const base = P.prepareBase({ hoje, cadastro, ajustes, estrutura, carteira, estoque, kanban, nips, ordens, consumo, terceirizados });
       const dd = P.dedupCadastro(cadastro);
-      const log = P.inconsistencias(cadastro, ajustes, carteira, estrutura, dd.duplicados);
-      for (const r of rows) if (r.erro && /perfil/i.test(r.erro)) log.push({ tipo: 'semPerfil', material: r.material, detalhe: `${r.item.unidade} / ${r.item.tipoMaterial}` });
-      post({ type: 'done', rows: rows.map(toAppRow), log });
+      const cad = new Map(cadastro.map((c) => [c.material, c]));
+      const log = P.inconsistencias(cadastro, ajustes, carteira, estrutura, dd.duplicados)
+        .map((x) => { const c = cad.get(x.material); return { ...x, ...(c?.unidade ? { u: c.unidade } : {}), ...(c?.planejador ? { pl: c.planejador } : {}) }; });
+      const packed = P.packBase(base);
+      cache = { id: msg.procId ?? '', base };
+      post({ type: 'done', base: packed, hoje: base.hoje, n: base.itens.length, log });
+    } else if (msg.type === 'compute') {
+      // Cálculo sobre a base do processo com os parâmetros informados (versão de trabalho ou versão salva).
+      const step = (s: string) => post({ type: 'progress', text: s });
+      if (msg.base) cache = { id: msg.procId, base: P.unpackBase(msg.hoje, msg.base) };
+      if (!cache || cache.id !== msg.procId) throw new Error('Base do processo não carregada.');
+      const m = msg.master ?? {};
+      if (!m.base?.length) throw new Error('Sem perfis de buffer cadastrados. Cadastre-os em Cadastros › Perfis de buffer.');
+      step('Calculando buffers');
+      const hoje = msg.hoje as string;
+      const daf = ((msg.daf ?? []) as Array<{ m: string; f: number; ini: string; fim: string }>).map((x) => ({ material: x.m, fator: x.f, inicio: new Date(x.ini + 'T00:00:00Z'), fim: new Date(x.fim + 'T00:00:00Z') }));
+      const bloqueados = new Set<string>(((msg.calendario ?? []) as Array<{ d: string }>).map((x) => x.d));
+      const master = { base: m.base ?? [], matriz: m.matriz ?? [], itens: new Map<string, any>(m.itens ?? []) };
+      const custo: Map<string, number> | undefined = msg.custo ? new Map(msg.custo as Array<[string, number]>) : undefined;
+      const aduFixa = new Map<string, number>();
+      for (const x of (msg.adufixa ?? []) as Array<{ m: string; a: number; ini: string; fim: string }>) if (x.ini <= hoje && hoje <= x.fim && x.a >= 0) aduFixa.set(x.m, x.a);
+      const rows = P.computeBase(cache.base, { ajustes: msg.ajustes, grupos: [], daf, bloqueados, master, custo, aduFixa });
+      const semPerfil = rows.filter((r) => r.erro && /perfil/i.test(r.erro)).map((r) => ({ tipo: 'semPerfil', material: r.material, detalhe: `${r.item.unidade} / ${r.item.tipoMaterial}`, u: r.item.unidade, ...(r.item.planejador ? { pl: r.item.planejador } : {}) }));
+      post({ type: 'done', rows: rows.map(toAppRow), semPerfil });
     } else if (msg.type === 'ajustes') {
       // Importação do cadastro de parâmetros dos itens: ajustes.xlsx e/ou custo.xlsx (só o custo dos itens do cadastro).
       const step = (t: string) => post({ type: 'progress', text: t });

@@ -11,9 +11,15 @@
  *  cfg/perfis | cfg/matriz | cfg/grupos | cfg/limites | cfg/daf   { rows: [...] }  cadastros (só editores gravam)
  *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
  *  hist/{dia}                 Snapshot: fotografia agregada da rodada (visão histórica)
+ *  proc/{dia}                 ProcMeta: processo de planejamento (versões no próprio resumo)
+ *  proc/{dia}/base/{n}        { rows }: base do dia compactada (packBase)
+ *  proc/{dia}/aj/{n}          { rows }: retrato do cadastro de parâmetros na carga (ajPack)
+ *  proc/{dia}/ver/{v}         { params: VerParams }; proc/{dia}/ver/{v}/res/{n}  { rows: Res[] }
+ *  pend/{tipo__material}      Pend: pendência da carga (planejadores atualizam)
  */
 const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario', 'adufixa'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
+import type { Pend, ProcMeta, Res, VerMeta, VerParams } from './proc';
 import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot, ajPack, ajUnpack, type AjusteCad, type AjustesMeta } from './model';
 
 export interface Store {
@@ -41,6 +47,30 @@ export interface Store {
   /** Lista de terceirizados (tercerizados.xlsx): códigos, em blocos (cfg/tercl + cfg/tl-N). */
   loadTerc(): Promise<{ meta: AjustesMeta | null; codes: string[] }>;
   saveTerc(codes: string[], by: string): Promise<void>;
+  /** Processos de planejamento, mais recentes primeiro. */
+  listProcs(): Promise<ProcMeta[]>;
+  createProc(meta: ProcMeta, base: unknown[][], aj: AjusteCad[], onProgress?: (d: number, t: number) => void): Promise<ProcMeta>;
+  loadProcBase(id: string, onProgress?: (d: number, t: number) => void): Promise<{ base: unknown[][]; aj: AjusteCad[] }>;
+  saveVersion(id: string, v: VerMeta, params: VerParams, res: Res[]): Promise<ProcMeta>;
+  loadVersion(id: string, n: number): Promise<{ params: VerParams; res: Res[] }>;
+  updateProc(id: string, patch: Partial<ProcMeta>): Promise<ProcMeta>;
+  deleteProc(id: string): Promise<void>;
+  /** Pendências da carga. */
+  listPend(): Promise<Pend[]>;
+  watchPend(cb: (p: Pend[]) => void, err?: (msg: string) => void): () => void;
+  putPend(rows: Pend[], onProgress?: (d: number, t: number) => void): Promise<void>;
+}
+
+const chunkArr = <T,>(rows: T[], maxBytes = 200_000): T[][] => {
+  const out: T[][] = []; let cur: T[] = [], size = 0;
+  for (const r of rows) { const sz = JSON.stringify(r).length + 1; if (cur.length && size + sz > maxBytes) { out.push(cur); cur = []; size = 0; } cur.push(r); size += sz; }
+  if (cur.length) out.push(cur);
+  return out;
+};
+/** Executa em paralelo limitado. */
+async function pool<T>(items: T[], n: number, f: (x: T, i: number) => Promise<unknown>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await f(items[k], k); } }));
 }
 
 /* ---------------- banco do artefato ---------------- */
@@ -200,6 +230,87 @@ export class DbStore implements Store {
     } catch (e) { throw new Error(msg(e)); }
   }
 
+  async listProcs() {
+    const s = await retry<any>(() => this.db.collection('proc').get());
+    return (s.docs.map((d: any) => d.data()) as ProcMeta[]).filter((x) => x?.id).sort((a, b) => b.hoje.localeCompare(a.hoje));
+  }
+  async createProc(meta: ProcMeta, base: unknown[][], aj: AjusteCad[], onProgress?: (d: number, t: number) => void) {
+    const bc = chunkArr(base), ac = chunkArr(aj.map(ajPack));
+    const tot = bc.length + ac.length + 1; let done = 0;
+    try {
+      const old = await this.db.doc(`proc/${meta.id}`).get();
+      if (old.exists) await this.deleteProc(meta.id);
+      await pool(bc, 4, async (c, i) => { await retry<any>(() => this.db.doc(`proc/${meta.id}/base/${i}`).set({ rows: c.map((r) => JSON.stringify(r)) })); onProgress?.(++done, tot); });
+      await pool(ac, 4, async (c, i) => { await retry<any>(() => this.db.doc(`proc/${meta.id}/aj/${i}`).set({ rows: c })); onProgress?.(++done, tot); });
+      const m = { ...meta, chunks: bc.length, ajChunks: ac.length };
+      await retry<any>(() => this.db.doc(`proc/${meta.id}`).set(m));
+      onProgress?.(tot, tot);
+      return m;
+    } catch (e) { throw new Error(msg(e)); }
+  }
+  async loadProcBase(id: string, onProgress?: (d: number, t: number) => void) {
+    try {
+      const m = await retry<any>(() => this.db.doc(`proc/${id}`).get());
+      if (!m.exists) throw new Error('Processo não encontrado.');
+      const meta = m.data() as ProcMeta; const tot = meta.chunks + meta.ajChunks; let done = 0;
+      const b = await Promise.all(Array.from({ length: meta.chunks }, (_, i) => retry<any>(() => this.db.doc(`proc/${id}/base/${i}`).get()).then((x: any) => { onProgress?.(++done, tot); return x; })));
+      const a = await Promise.all(Array.from({ length: meta.ajChunks }, (_, i) => retry<any>(() => this.db.doc(`proc/${id}/aj/${i}`).get()).then((x: any) => { onProgress?.(++done, tot); return x; })));
+      return { base: b.flatMap((x: any) => ((x.data()?.rows ?? []) as string[]).map((r) => JSON.parse(r))), aj: a.flatMap((x: any) => ((x.data()?.rows ?? []) as any[][]).map(ajUnpack)) };
+    } catch (e) { throw new Error(msg(e)); }
+  }
+  async saveVersion(id: string, v: VerMeta, params: VerParams, res: Res[]) {
+    const rc = chunkArr(res);
+    try {
+      await pool(rc, 4, (c, i) => retry<any>(() => this.db.doc(`proc/${id}/ver/${v.n}/res/${i}`).set({ rows: c.map((r) => JSON.stringify(r)) })));
+      await retry<any>(() => this.db.doc(`proc/${id}/ver/${v.n}`).set({ params: JSON.stringify(params), chunks: rc.length }));
+      const m = (await retry<any>(() => this.db.doc(`proc/${id}`).get())).data() as ProcMeta;
+      const nm = { ...m, versoes: [...(m.versoes ?? []).filter((x) => x.n !== v.n), v].sort((a, b) => a.n - b.n) };
+      await retry<any>(() => this.db.doc(`proc/${id}`).set(nm));
+      return nm;
+    } catch (e) { throw new Error(msg(e)); }
+  }
+  async loadVersion(id: string, n: number) {
+    try {
+      const d = (await retry<any>(() => this.db.doc(`proc/${id}/ver/${n}`).get())).data();
+      const parts = await Promise.all(Array.from({ length: d?.chunks ?? 0 }, (_, i) => retry<any>(() => this.db.doc(`proc/${id}/ver/${n}/res/${i}`).get())));
+      return { params: JSON.parse(d.params) as VerParams, res: parts.flatMap((x: any) => ((x.data()?.rows ?? []) as string[]).map((r) => JSON.parse(r) as Res)) };
+    } catch (e) { throw new Error(msg(e)); }
+  }
+  async updateProc(id: string, patch: Partial<ProcMeta>) {
+    try {
+      const m = (await retry<any>(() => this.db.doc(`proc/${id}`).get())).data() as ProcMeta;
+      const nm = { ...m, ...patch };
+      await retry<any>(() => this.db.doc(`proc/${id}`).set(nm));
+      return nm;
+    } catch (e) { throw new Error(msg(e)); }
+  }
+  async deleteProc(id: string) {
+    try {
+      const m = await this.db.doc(`proc/${id}`).get();
+      if (!m.exists) return;
+      const meta = m.data() as ProcMeta;
+      await retry<any>(() => this.db.doc(`proc/${id}`).delete());
+      for (const v of meta.versoes ?? []) {
+        const d = (await this.db.doc(`proc/${id}/ver/${v.n}`).get()).data();
+        for (let i = 0; i < (d?.chunks ?? 0); i++) await retry<any>(() => this.db.doc(`proc/${id}/ver/${v.n}/res/${i}`).delete());
+        await retry<any>(() => this.db.doc(`proc/${id}/ver/${v.n}`).delete());
+      }
+      for (let i = 0; i < meta.chunks; i++) await retry<any>(() => this.db.doc(`proc/${id}/base/${i}`).delete());
+      for (let i = 0; i < meta.ajChunks; i++) await retry<any>(() => this.db.doc(`proc/${id}/aj/${i}`).delete());
+    } catch (e) { throw new Error(msg(e)); }
+  }
+  async listPend() {
+    const s = await retry<any>(() => this.db.collection('pend').get());
+    return s.docs.map((d: any) => d.data() as Pend);
+  }
+  watchPend(cb: (p: Pend[]) => void, err?: (m: string) => void) {
+    return this.db.collection('pend').onSnapshot((s: any) => cb(s.docs.map((d: any) => d.data() as Pend)), (e: any) => err?.(msg(e)));
+  }
+  async putPend(rows: Pend[], onProgress?: (d: number, t: number) => void) {
+    let done = 0;
+    try { await pool(rows, 8, async (p) => { await retry<any>(() => this.db.doc(`pend/${p.id}`).set(p)); onProgress?.(++done, rows.length); }); } catch (e) { throw new Error(msg(e)); }
+  }
+
   async listHist() {
     const s = await retry<any>(() => this.db.collection('hist').get());
     return (s.docs.map((d: any) => d.data()) as Snapshot[]).filter((x) => x?.id).sort((a, b) => a.id.localeCompare(b.id));
@@ -253,6 +364,22 @@ export class MemoryStore implements Store {
   private tl: { meta: AjustesMeta | null; codes: string[] } = { meta: null, codes: [] };
   async loadTerc() { return { meta: this.tl.meta, codes: [...this.tl.codes] }; }
   async saveTerc(codes: string[], by: string) { this.tl = { meta: { n: codes.length, chunks: 1, at: new Date().toISOString(), by }, codes: [...codes] }; }
+  private procs = new Map<string, { meta: ProcMeta; base: unknown[][]; aj: AjusteCad[]; ver: Map<number, { params: VerParams; res: Res[] }> }>();
+  async listProcs() { return [...this.procs.values()].map((p) => p.meta).sort((a, b) => b.hoje.localeCompare(a.hoje)); }
+  async createProc(meta: ProcMeta, base: unknown[][], aj: AjusteCad[]) { const m = { ...meta, chunks: 1, ajChunks: 1 }; this.procs.set(meta.id, { meta: m, base, aj, ver: new Map() }); return m; }
+  async loadProcBase(id: string) { const p = this.procs.get(id); if (!p) throw new Error('Processo não encontrado.'); return { base: p.base, aj: p.aj }; }
+  async saveVersion(id: string, v: VerMeta, params: VerParams, res: Res[]) {
+    const p = this.procs.get(id)!; p.ver.set(v.n, { params, res });
+    p.meta = { ...p.meta, versoes: [...p.meta.versoes.filter((x) => x.n !== v.n), v].sort((a, b) => a.n - b.n) }; return p.meta;
+  }
+  async loadVersion(id: string, n: number) { const v = this.procs.get(id)?.ver.get(n); if (!v) throw new Error('Versão não encontrada.'); return v; }
+  async updateProc(id: string, patch: Partial<ProcMeta>) { const p = this.procs.get(id)!; p.meta = { ...p.meta, ...patch }; return p.meta; }
+  async deleteProc(id: string) { this.procs.delete(id); }
+  private pend = new Map<string, Pend>();
+  private pendSubs = new Set<(p: Pend[]) => void>();
+  async listPend() { return [...this.pend.values()]; }
+  watchPend(cb: (p: Pend[]) => void) { this.pendSubs.add(cb); queueMicrotask(() => cb([...this.pend.values()])); return () => { this.pendSubs.delete(cb); }; }
+  async putPend(rows: Pend[]) { for (const p of rows) this.pend.set(p.id, p); for (const cb of this.pendSubs) cb([...this.pend.values()]); }
   async itemHistory(material: string, runIds: string[]) {
     return runIds.flatMap((run) => { const d = this.dec.get(run)?.get(material); return d ? [{ run, d }] : []; });
   }

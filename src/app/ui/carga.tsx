@@ -140,7 +140,7 @@ export function ExportaSap({ sap }: { sap: SapResumo | null }) {
 }
 
 /** Log de inconsistências da carga (regras V3): o que ficou fora do cálculo e o que merece conferência. */
-function Inconsist({ log }: { log: Inconsistencia[] }) {
+export function Inconsist({ log }: { log: Inconsistencia[] }) {
   const [open, setOpen] = useState('');
   const by = new Map<string, Inconsistencia[]>();
   for (const x of log) (by.get(x.tipo) ?? by.set(x.tipo, []).get(x.tipo)!).push(x);

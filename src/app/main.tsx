@@ -1,10 +1,9 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Inconsistencia } from '../pipeline/regras';
 import { ajToEngine, cargaAprovadas, emptyConfig, limiteDias, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 import { DbStore, MemoryStore, type Store } from './store';
 import type { Ctx } from './ui/ctx';
-import { Carga, ExportaSap } from './ui/carga';
+import { ExportaSap } from './ui/carga';
 import { Cadastros } from './ui/cadastros';
 import { Analises } from './ui/analises';
 import { Aderencia } from './ui/aderencia';
@@ -14,14 +13,17 @@ import { Historico, Planejamento } from './ui/views';
 import { Disparos } from './ui/disparos';
 import { Daf } from './ui/daf';
 import { Execucao } from './ui/execucao';
+import { Processo, type Motor } from './ui/processo';
+import { Pendencias } from './ui/pendencias';
+import { ajDaVersao } from './proc';
 import { setPreset } from './ui/parts';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'daf' | 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
+type Tab = 'pendencias' | 'daf' | 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
 /** Processos (botões principais) e suas telas, na ordem do fluxo. A primeira tela listada em `inicio` abre ao clicar no processo. */
 const PROC: Array<{ id: string; nome: string; inicio: Tab; telas: Array<[Tab, string]> }> = [
-  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Carga de dados'], ['daf', 'Ajustes de ADU'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
+  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Processo e carga'], ['pendencias', 'Pendências'], ['daf', 'Ajustes de ADU'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
   { id: 'exec', nome: 'Execução', inicio: 'execucao', telas: [['execucao', 'Execução']] },
   { id: 'ana', nome: 'Análise', inicio: 'analises', telas: [['analises', 'Análise']] },
   { id: 'gov', nome: 'Governança', inicio: 'cadastros', telas: [['cadastros', 'Cadastros'], ['historico', 'Histórico']] },
@@ -53,7 +55,6 @@ function callWorker(msg: any, transfer: Transferable[] = [], onProgress?: (s: st
 function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash());
   const [store, setStore] = useState<Store | null>(null);
-  const [cargaLog, setCargaLog] = useState<Inconsistencia[]>([]);
   const [connecting, setConnecting] = useState(true);
   const [me, setMe] = useState('local');
   const [canPublish, setCanPublish] = useState(true);
@@ -137,19 +138,24 @@ function App() {
   }, [decisions, runs, items, config]);
   const name = (id: string) => (id === me ? 'você' : names[id] || (id === 'local' ? 'você' : 'alguém da equipe'));
 
-  const compute = async (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => {
-    onStep('Carregando arquivos');
-    const bufs: Record<string, ArrayBuffer> = {};
-    for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
-    const master = { base: config.base, matriz: config.matriz, itens: [...items.values()].map(({ m, by: _b, at: _a, ...p }) => [m, p]) };
-    onStep('Lendo parâmetros dos itens');
-    const aj = await store!.loadAjustes();
-    if (!aj.rows.length) throw new Error('Sem parâmetros dos itens cadastrados. Importe a base em Governança › Cadastros › Parâmetros dos itens.');
-    const tl = await store!.loadTerc();
-    const m = await callWorker({ type: 'run', hoje, files: bufs, master, terc: tl.codes, daf: config.daf, adufixa: config.adufixa, calendario: config.calendario, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
-    setCargaLog(m.log ?? []);
-    return m.rows as AppRow[];
+  const motor: Motor = {
+    prepare: async (procId, hoje, files, onStep) => {
+      onStep('Carregando arquivos');
+      const bufs: Record<string, ArrayBuffer> = {};
+      for (const [k, f] of Object.entries(files)) bufs[k] = await f.arrayBuffer();
+      const aj = await store!.loadAjustes();
+      const tl = await store!.loadTerc();
+      const m = await callWorker({ type: 'prepare', procId, hoje, files: bufs, terc: tl.codes, ajustes: aj.rows.map(ajToEngine) }, Object.values(bufs), onStep);
+      return { base: m.base, n: m.n, log: m.log };
+    },
+    compute: async (procId, hoje, base, p, aj, onStep) => {
+      const master = { base: p.cfg.base, matriz: p.cfg.matriz, itens: p.itens.map(({ m, by: _b, at: _a, ...x }) => [m, x]) };
+      const m = await callWorker({ type: 'compute', procId, hoje, base, master, daf: p.cfg.daf, adufixa: p.cfg.adufixa, calendario: p.cfg.calendario,
+        ajustes: aj.map(ajToEngine), custo: aj.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, [], onStep);
+      return { rows: m.rows as AppRow[], semPerfil: m.semPerfil };
+    },
   };
+  void ajDaVersao;
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
     if (!store) return;
     const meta: RunMeta = { id: hoje, hoje, createdAt: new Date().toISOString(), by: me, n: r.length, chunks: 0, kpi: kpis(r) };
@@ -254,15 +260,16 @@ function App() {
       )}
       <main class="band">
         {connecting && !store ? <p class="empty">Conectando ao banco da aplicação…</p>
-          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} log={cargaLog} publish={publish} temPerfis={config.base.length > 0} />
+          : tab === 'carga' ? <Processo store={store!} config={config} items={items} me={me} name={name} motor={motor} publish={publish} shared={!!store?.shared} />
           : tab === 'exportacao' ? (sap ? <ExportaSap sap={sap} /> : <p class="empty">Nenhuma rodada publicada ainda. Faça a carga de dados primeiro.</p>)
           : tab === 'cadastros' ? <Cadastros ctx={ctx} />
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
+          : tab === 'pendencias' ? <Pendencias ctx={ctx} />
           : tab === 'daf' && !runId ? <Daf ctx={ctx} />
           : !runId ? (
             <div class="empty">
               <p>Nenhuma rodada publicada ainda.</p>
-              {canPublish ? <button type="button" class="primary" onClick={() => go('carga')}>Fazer a carga do dia</button> : <p class="note">Assim que o PCP publicar a carga do dia, as ordens aparecem aqui.</p>}
+              {canPublish ? <button type="button" class="primary" onClick={() => go('carga')}>Abrir o processo do dia</button> : <p class="note">Assim que o PCP publicar a carga do dia, as ordens aparecem aqui.</p>}
             </div>
           )
           : loading ? <p class="empty" role="status">{loading}</p>
