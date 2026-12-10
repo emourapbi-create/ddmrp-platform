@@ -35,14 +35,16 @@ export function StatusTag({ s }: { s: string }) {
 /** Régua do buffer: vermelho, amarelo e verde em proporção, com a marca do fluxo líquido. */
 export function BufferBar({ r, big }: { r: AppRow; big?: boolean }) {
   if (!(r.tog > 0)) return <span class="note">sem buffer</span>;
-  const max = Math.max(r.tog, r.fl, r.est) * 1.05;
+  // Escala limitada a 1,5× o TOG para a régua não sumir quando há muito excesso; a marca fica no fim com uma seta.
+  const max = Math.min(Math.max(r.tog, r.fl, r.est) * 1.05, r.tog * 1.5);
   const p = (v: number) => Math.max(0, (v / max) * 100);
   return (
     <div class={big ? 'bar big' : 'bar'} title={`Fluxo líquido ${nf.format(r.fl)} · TOG ${nf.format(r.tog)}`}>
       <i class="r" style={{ width: `${p(r.tor)}%` }} />
       <i class="y" style={{ width: `${p(r.toy - r.tor)}%` }} />
       <i class="g" style={{ width: `${p(r.tog - r.toy)}%` }} />
-      <b style={{ left: `calc(${Math.min(100, p(Math.max(r.fl, 0)))}% - 1px)` }} />
+      {r.fl > r.tog && <i class="x" style={{ width: `${Math.max(0, p(Math.min(r.fl, max)) - p(r.tog))}%` }} />}
+      <b class={r.fl > max ? 'over' : ''} style={{ left: `calc(${Math.min(100, p(Math.max(r.fl, 0)))}% - 1px)` }} />
       {big && <s style={{ left: `calc(${Math.min(100, p(Math.max(r.est, 0)))}% - 1px)` }} />}
     </div>
   );

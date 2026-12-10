@@ -32,7 +32,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
   const [z, setZ] = useState('');
   const [sit, setSit] = useState<Sit>('pendente');
-  const [sortK, setSortK] = useState<keyof AppRow>('pr');
+  const [sortK, setSortK] = useState<SortK>('camada');
   const [sortD, setSortD] = useState(1);
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -57,7 +57,8 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       return sit === 'todos' ? true : sit === 'ordens' ? r.sug > 0 : sit === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === sit;
     });
     return v.sort((a, b) => {
-      const x = a[sortK], y = b[sortK];
+      if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;
+      const x = sortK === 'otog' ? otog(a) * (a.pu || 1) : a[sortK], y = sortK === 'otog' ? otog(b) * (b.pu || 1) : b[sortK];
       return (typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y))) * sortD;
     });
   }, [base, z, sit, sortK, sortD, ctx.decisions]);
@@ -83,9 +84,9 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       <b>{nf0.format(counts[k] ?? 0)}</b><span>{dot && <span class={`dot z-${dot}`} />}{label}</span>
     </button>
   );
-  const th = (k: keyof AppRow, label: string, n?: boolean) => (
+  const th = (k: SortK, label: string, n?: boolean) => (
     <th class={n ? 'n' : ''} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
-      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
+      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : k === 'otog' || k === 'sug' ? -1 : 1); setSortK(k); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
     </th>
   );
 
@@ -125,7 +126,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item')}{th('pr', 'Zona · prioridade')}{th('fl', 'Buffer · fluxo líquido / TOG')}{th('adu', 'ADU', true)}{th('sug', 'Sugerida · entrega', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item')}{th('camada', 'Camada · % buffer')}<th>Buffer</th>{th('fl', 'Fluxo líquido', true)}{th('tog', 'TOG', true)}{th('sug', 'Disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.map((r) => {
@@ -138,21 +139,37 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                   <div class="it2" title={r.d}><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> {r.d}</div>
                   <div class="it1"><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}<span class="note">{r.u}{r.pl && ` · ${r.pl}`}</span></div>
                 </td>
-                <td>{r.err ? <span class="note">{r.err}</span> : <><ZoneTag z={r.z} /><div class="note">{pct(r.pr)}</div></>}</td>
-                <td><BufferBar r={r} /><div class="note num">{nf0.format(r.fl)} / {nf0.format(r.tog)}</div></td>
-                <td class="n">{nf.format(r.adu)}</td>
-                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : ''}</td>
+                <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
+                <td><BufferBar r={r} /></td>
+                <td class="n">{r.tog > 0 ? <><b>{nf0.format(r.fl)}</b><div class="note">{nf0.format(r.est)} est. + {nf0.format(r.ab)} NIP</div></> : ''}</td>
+                <td class="n">{r.tog > 0 ? nf0.format(r.tog) : ''}<div class="note">ADU {nf.format(r.adu)}</div></td>
+                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
+                <td class="n">{otog(r) > 0 ? <><b class="exc">+{nf0.format(otog(r))}</b><div class="note">{r.pu > 0 ? brl0.format(otog(r) * r.pu) : ''}{r.adu > 0 ? `${r.pu > 0 ? ' · ' : ''}${nf0.format(otog(r) / r.adu)} d` : ''}</div></> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide
                   ? <button type="button" class="sm" disabled={!!busy} onClick={() => run(() => approve([r]))}>Aprovar</button>
                   : <button type="button" class="sm" onClick={() => ctx.open(r.m)}>Abrir</button>}</td>
               </tr>
             );
-          }) : <tr><td colSpan={7} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
+          }) : <tr><td colSpan={9} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
     </section>
   );
+}
+
+type SortK = keyof AppRow | 'camada' | 'otog';
+const ZORD: Record<string, number> = { VERMELHO: 0, AMARELO: 1, VERDE: 2, EXCESSO: 3 };
+/** Camada para priorizar: vermelho, amarelo, verde, excesso; sem buffer por último. */
+const camadaOrd = (r: AppRow) => (r.err || !(r.tog > 0) ? 9 : ZORD[r.z] ?? 8);
+/** Excesso sobre o topo do verde (OTOG): fluxo líquido acima do TOG. */
+const otog = (r: AppRow) => (r.tog > 0 && r.fl > r.tog ? r.fl - r.tog : 0);
+const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+
+/** Camada atual e % do buffer (disponibilidade = estoque + NIPs, sobre o TOG). */
+function Camada({ r }: { r: AppRow }) {
+  if (!(r.tog > 0)) return <span class="note">sem buffer</span>;
+  return <span class={`cam z-${r.z}`}><b>{pct(r.pr)}</b>{ZL[r.z] ?? r.z}</span>;
 }
 
 /* ---------------- Execução ---------------- */
