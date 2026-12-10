@@ -176,3 +176,19 @@ describe('cadastro de DAF', () => {
     expect(dafSituacao(x, '2027-01-01')).toBe('vencido');
   });
 });
+
+import { bufferComDaf } from '../src/app/model';
+describe('impacto do DAF', () => {
+  // ADU 100 com DAF 1,15 → 115; DLT 10; fator LT M 0,5; fator var 0,4; MOQ 50; ciclo 5.
+  const base: any = { daf: 1.15, adu: 115, lms: 'M', pf: [0, 0, 0.7, 0.5, 0.3], moq: 50, cd: 5, fl: 900 };
+  const y = 115 * 10, r1 = y * 0.5, R = r1 + r1 * 0.4, G = Math.max(50, 115 * 5, r1);
+  base.tor = R; base.toy = R + y; base.tog = R + y + G;
+  it('com o próprio DAF devolve o buffer da rodada', () => {
+    const b = bufferComDaf(base, 1.15);
+    expect(b.tog).toBeCloseTo(base.tog); expect(b.medio).toBeCloseTo(R + G / 2);
+  });
+  it('sem DAF divide o ADU e as camadas proporcionais', () => {
+    const b = bufferComDaf(base, 1);
+    expect(b.adu).toBeCloseTo(100); expect(b.tor).toBeCloseTo(R / 1.15); expect(b.G).toBeCloseTo(Math.max(50, 500, (1000 * 0.5)));
+  });
+});

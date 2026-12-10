@@ -392,3 +392,20 @@ export const indPct = (o: Ind) => ({
   exc: o.buf ? o.exc / o.buf : null,
   ade: o.pv > 0 ? Math.max(0, 1 - o.dv / o.pv) : null,
 });
+
+/**
+ * Buffer do item com outro DAF (k), a partir do buffer calculado com o DAF da rodada (r.daf).
+ * O DAF multiplica o ADU: amarelo, vermelho e verde por ciclo/vermelho escalam com ele; o lote mínimo não.
+ * Estoque médio = vermelho + verde/2 (orientação da execução). Disparo = TOG − FL se FL ≤ TOY.
+ */
+export function bufferComDaf(r: AppRow, k: number) {
+  const d0 = r.daf > 0 ? r.daf : 1;
+  const s = k / d0;
+  const adu = r.adu * s;
+  const R = r.tor * s, Y = (r.toy - r.tor) * s;
+  const fDlt = r.lms === 'S' ? r.pf[2] : r.lms === 'L' ? r.pf[4] : r.pf[3];
+  const G = adu > 0 || r.tog > r.toy ? Math.max(r.moq, adu * r.cd, Y * (fDlt ?? 0)) : 0;
+  const tor = R, toy = R + Y, tog = R + Y + G;
+  const disparo = tog > 0 && r.fl <= toy ? Math.max(0, Math.round(tog - r.fl)) : 0;
+  return { adu, tor, toy, tog, R, Y, G, medio: R + G / 2, disparo };
+}

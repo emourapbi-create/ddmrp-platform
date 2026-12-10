@@ -11,15 +11,16 @@ import { ItemDrawer } from './ui/item';
 import { fd, nf0 } from './ui/parts';
 import { Historico, Planejamento } from './ui/views';
 import { Disparos } from './ui/disparos';
+import { Daf } from './ui/daf';
 import { Execucao } from './ui/execucao';
 import { setPreset } from './ui/parts';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
+type Tab = 'daf' | 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
 /** Processos (botões principais) e suas telas, na ordem do fluxo. A primeira tela listada em `inicio` abre ao clicar no processo. */
 const PROC: Array<{ id: string; nome: string; inicio: Tab; telas: Array<[Tab, string]> }> = [
-  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Carga de dados'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
+  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Carga de dados'], ['daf', 'DAF'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
   { id: 'exec', nome: 'Execução', inicio: 'execucao', telas: [['execucao', 'Execução']] },
   { id: 'ana', nome: 'Análise', inicio: 'analises', telas: [['analises', 'Análise']] },
   { id: 'gov', nome: 'Governança', inicio: 'cadastros', telas: [['cadastros', 'Cadastros'], ['historico', 'Histórico']] },
@@ -244,6 +245,7 @@ function App() {
           : tab === 'exportacao' ? (sap ? <ExportaSap sap={sap} /> : <p class="empty">Nenhuma rodada publicada ainda. Faça a carga de dados primeiro.</p>)
           : tab === 'cadastros' ? <Cadastros ctx={ctx} />
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
+          : tab === 'daf' && !runId ? <Daf ctx={ctx} />
           : !runId ? (
             <div class="empty">
               <p>Nenhuma rodada publicada ainda.</p>
@@ -254,7 +256,7 @@ function App() {
           : (
             <>
               {cur && runs[0] && cur.id !== runs[0].id && <p class="warn">Você está vendo a rodada de {fd(cur.hoje)}, não a mais recente ({fd(runs[0].hoje)}).</p>}
-              {tab === 'execucao' ? <Execucao ctx={ctx} /> : tab === 'analises' ? <Analises ctx={ctx} exportar={exportar} /> : tab === 'aderencia' ? <Aderencia ctx={ctx} exportar={exportar} /> : tab === 'disparos' ? <Disparos ctx={ctx} /> : <Planejamento ctx={ctx} />}
+              {tab === 'execucao' ? <Execucao ctx={ctx} /> : tab === 'analises' ? <Analises ctx={ctx} exportar={exportar} /> : tab === 'aderencia' ? <Aderencia ctx={ctx} exportar={exportar} /> : tab === 'disparos' ? <Disparos ctx={ctx} /> : tab === 'daf' ? <Daf ctx={ctx} /> : <Planejamento ctx={ctx} />}
             </>
           )}
       </main>
