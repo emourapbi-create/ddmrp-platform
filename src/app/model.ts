@@ -112,8 +112,15 @@ export function ajustaLote(q: number, moq: number, multiplo: number): number {
 }
 
 /** Valida uma decisão antes de gravar. Devolve a mensagem de erro, ou '' se estiver ok. */
-export function validaDecisao(st: Status, q: number, de: string, mot: string, hoje: string): string {
+/** Cobertura máxima de um disparo sem justificativa (Eduardo 10/12): acima disso o planejador precisa dar o motivo. */
+export const DIAS_MAX = 180;
+/** Dias de consumo que uma quantidade cobre (pela ADU); sem ADU = infinito. */
+export const diasCobertura = (q: number, adu: number) => (q > 0 ? (adu > 0 ? q / adu : Infinity) : 0);
+export const disparoLongo = (q: number, adu: number) => diasCobertura(q, adu) > DIAS_MAX;
+
+export function validaDecisao(st: Status, q: number, de: string, mot: string, hoje: string, adu?: number): string {
   if (st === 'recusada') return mot.trim() ? '' : 'Diga o motivo da recusa.';
+  if (adu != null && disparoLongo(q, adu) && !mot.trim()) return `O disparo cobre mais de ${DIAS_MAX} dias de consumo: diga o motivo para aprovar.`;
   if (!(q > 0)) return 'A quantidade precisa ser maior que zero.';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(de)) return 'Informe a data de entrega.';
   if (de < hoje) return 'A data de entrega não pode ser anterior à data da rodada.';

@@ -1,6 +1,6 @@
 import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
-import { atrasoDisparo, disparoAtrasado, type AppRow } from '../model';
+import { DIAS_MAX, atrasoDisparo, diasCobertura, disparoAtrasado, disparoDecidido, disparoLongo, type AppRow } from '../model';
 import type { Ctx } from './ctx';
 import { Mais, OrdensItem } from './ordens';
 import {
@@ -27,8 +27,8 @@ export function useFilters(prefix: string, ctx: Ctx) {
 
 /* ---------------- Planejamento ---------------- */
 
-type Sit = 'pendente' | 'ordens' | 'atrasados' | 'decididas' | 'recusada' | 'todos';
-const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (maiores que o verde)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
+type Sit = 'pendente' | 'ordens' | 'atrasados' | 'longos' | 'decididas' | 'recusada' | 'todos';
+const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (maiores que o verde)'], ['longos', `Disparos acima de ${DIAS_MAX} dias de consumo`], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
@@ -41,6 +41,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const [busy, setBusy] = useState('');
   const [aberto, setAberto] = useState('');
   const [recusa, setRecusa] = useState('');
+  const [acao, setAcao] = useState<'aprovar' | 'recusar'>('recusar');
   const [mot, setMot] = useState('');
 
   const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
@@ -62,7 +63,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       if (!sit) return true;
       if (sit === NONE) return false;
       const s = situacao(r, ctx.decisions.get(r.m));
-      return selOf(sit).some((x) => x === 'ordens' ? r.sug > 0 : x === 'atrasados' ? disparoAtrasado(r) : x === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === x);
+      return selOf(sit).some((x) => x === 'ordens' ? r.sug > 0 : x === 'longos' ? disparoLongo(r.sug, r.adu) : x === 'atrasados' ? disparoAtrasado(r) : x === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === x);
     });
     return v.sort((a, b) => {
       if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;
@@ -78,14 +79,31 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   const pendSlice = slice.filter((r) => situacao(r, ctx.decisions.get(r.m)) === 'pendente');
   const reset = () => { setPage(0); setSel(new Set()); };
 
-  const approve = async (list: AppRow[]) => {
+  const approve = async (list0: AppRow[]) => {
+    const list = list0.filter((r) => !disparoLongo(r.sug, r.adu));
+    const fora = list0.length - list.length;
     let n = 0;
     for (const r of list) {
       setBusy(`Aprovando ${++n} de ${list.length}…`);
       await ctx.decide({ m: r.m, st: 'aprovada', q: r.sug, de: r.de, sug: r.sug, mot: '', by: ctx.me, at: new Date().toISOString() });
     }
-    setBusy(''); setSel(new Set());
+    setBusy(fora ? `${nf0.format(fora)} ${fora === 1 ? 'item ficou' : 'itens ficaram'} de fora: disparo acima de ${DIAS_MAX} dias de consumo pede motivo (use o ✓ da linha).` : ''); setSel(new Set());
   };
+  /** Material liberado no fluxo (disparos, já com as decisões) contra o consumo diário (ADU) da seleção, a custo. */
+  const custo = useMemo(() => {
+    let lib = 0, cons = 0, libQ = 0, n = 0, longos = 0, semCusto = 0;
+    for (const r of view) {
+      if (r.err) continue;
+      const p = r.pu > 0 ? r.pu : 0;
+      cons += r.adu * p;
+      if (r.sug > 0) {
+        const q = disparoDecidido(r, ctx.decisions.get(r.m));
+        if (q > 0) { n++; lib += q * p; libQ += q; if (!p) semCusto++; }
+        if (disparoLongo(r.sug, r.adu)) longos++;
+      }
+    }
+    return { lib, cons, libQ, n, longos, semCusto, dias: cons > 0 ? lib / cons : null };
+  }, [view, ctx.decisions]);
   const run = (f: () => Promise<void>) => f().catch((e) => setBusy('Erro: ' + e.message));
 
   const kpi = (k: string, label: string, onClick: () => void, on: boolean, dot?: string) => (
@@ -109,6 +127,14 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         {kpi('aprovada', 'Aprovadas', () => { setSit('decididas'); reset(); }, sit === 'decididas')}
         {kpi('ajustada', 'Ajustadas', () => { setSit('decididas'); reset(); }, false)}
         {kpi('recusada', 'Recusadas', () => { setSit('recusada'); reset(); }, sit === 'recusada')}
+      </div>
+      <div class={`custo ${custo.dias != null && custo.dias > 1 ? 'acima' : ''}`} role="group" aria-label="Material liberado contra o consumo">
+        <div><span>Material liberado no fluxo</span><b>{brlC.format(custo.lib)}</b><small>{nf0.format(custo.n)} disparos da seleção, já com ajustes e recusas</small></div>
+        <div><span>Consumo médio diário (ADU)</span><b>{brlC.format(custo.cons)}</b><small>todos os itens da seleção, a custo</small></div>
+        <div><span>Liberado ÷ consumo</span><b>{custo.dias == null ? '·' : `${nf.format(custo.dias)} dias`}</b><small>{custo.dias == null ? 'sem custo' : custo.dias > 1 ? 'liberando mais do que se consome em um dia' : 'liberando até um dia de consumo'}</small></div>
+        <button type="button" class={`lg ${sit === 'longos' ? 'on' : ''}`} disabled={!custo.longos && sit !== 'longos'} onClick={() => { setSit(sit === 'longos' ? '' : 'longos'); reset(); }}>
+          <span>Disparos acima de {DIAS_MAX} dias</span><b class={custo.longos ? 'atr-t' : ''}>{nf0.format(custo.longos)}</b><small>{sit === 'longos' ? 'clique para ver todos' : 'pedem motivo para aprovar'}</small>
+        </button>
       </div>
       <div class="filters">
         <div><label class="l" for="pq">Buscar material ou descrição</label><input id="pq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); reset(); }} /></div>
@@ -157,12 +183,12 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
                 <td><BufferBar r={r} />{r.tog > 0 && <><div class="note num">TOG {nc(r.tog)}</div><div class="note num">ADU {nc(r.adu, 1)}</div></>}</td>
                 <td class="n">{r.tog > 0 ? <><b title={nf0.format(r.fl)}>{nc(r.fl)}</b><div class="note">{nc(r.est)} est.</div><div class="note">+ {nc(r.ab)} NIP</div></> : ''}</td>
-                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div></> : <span class="note">·</span>}</td>
+                <td class="n">{r.sug > 0 ? <>{d && d.st === 'ajustada' ? <><s class="note">{nf0.format(r.sug)}</s> <b>{nf0.format(d.q)}</b></> : <b>{nf0.format(r.sug)}</b>}<div class="note">{fd(d && d.st !== 'recusada' ? d.de : r.de)}</div><Cobertura q={d && d.st === 'ajustada' ? d.q : r.sug} adu={r.adu} /></> : <span class="note">·</span>}</td>
                 <td class="n"><Atraso r={r} /></td>
                 <td class="n">{otog(r) > 0 ? <><b class="exc" title={nf0.format(otog(r))}>+{nc(otog(r))}</b>{r.pu > 0 && <div class="note" title={brl0.format(otog(r) * r.pu)}>{brlC.format(otog(r) * r.pu)}</div>}{r.adu > 0 && <div class="note">{nf0.format(otog(r) / r.adu)} d</div>}</> : <span class="note">·</span>}</td>
                 <td class="act">{s === 'pendente' && ctx.canDecide && <>
-                  <button type="button" class="ico ok" disabled={!!busy} title="Aprovar a sugestão" aria-label={`Aprovar ${cod(r.m)}`} onClick={() => run(() => approve([r]))}>✓</button>
-                  <button type="button" class="ico no" disabled={!!busy} title="Recusar (pede o motivo)" aria-label={`Recusar ${cod(r.m)}`} aria-expanded={recusa === r.m} onClick={() => { setRecusa(recusa === r.m ? '' : r.m); setMot(''); }}>✗</button>
+                  <button type="button" class="ico ok" disabled={!!busy} title="Aprovar a sugestão" aria-label={`Aprovar ${cod(r.m)}`} onClick={() => { if (disparoLongo(r.sug, r.adu)) { setAcao('aprovar'); setRecusa(recusa === r.m && acao === 'aprovar' ? '' : r.m); setMot(''); } else run(() => approve([r])); }}>✓</button>
+                  <button type="button" class="ico no" disabled={!!busy} title="Recusar (pede o motivo)" aria-label={`Recusar ${cod(r.m)}`} aria-expanded={recusa === r.m} onClick={() => { setAcao('recusar'); setRecusa(recusa === r.m && acao === 'recusar' ? '' : r.m); setMot(''); }}>✗</button>
                 </>}<Mais on={on} onClick={() => setAberto(on ? '' : r.m)} /></td>
               </tr>
             );
@@ -170,10 +196,10 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
             const out = [tr];
             if (recusa === r.m) out.push(
               <tr class="det rec"><td colSpan={cols}>
-                <form class="recusa" onSubmit={(e) => { e.preventDefault(); if (!mot.trim()) return; run(async () => { await ctx.decide({ m: r.m, st: 'recusada', q: 0, de: '', sug: r.sug, mot: mot.trim(), by: ctx.me, at: new Date().toISOString() }); setRecusa(''); setMot(''); }); }}>
-                  <label class="l" for={`mot-${r.m}`}>Motivo da recusa de {cod(r.m)}</label>
-                  <input id={`mot-${r.m}`} value={mot} onInput={(e) => setMot((e.target as HTMLInputElement).value)} placeholder="Ex.: item em descontinuação" ref={(el) => { if (el && !mot && document.activeElement !== el) el.focus(); }} />
-                  <button type="submit" class="danger" disabled={!mot.trim() || !!busy}>Recusar</button>
+                <form class="recusa" onSubmit={(e) => { e.preventDefault(); if (!mot.trim()) return; run(async () => { await ctx.decide(acao === 'recusar' ? { m: r.m, st: 'recusada', q: 0, de: '', sug: r.sug, mot: mot.trim(), by: ctx.me, at: new Date().toISOString() } : { m: r.m, st: 'aprovada', q: r.sug, de: r.de, sug: r.sug, mot: mot.trim(), by: ctx.me, at: new Date().toISOString() }); setRecusa(''); setMot(''); }); }}>
+                  <label class="l" for={`mot-${r.m}`}>{acao === 'recusar' ? `Motivo da recusa de ${cod(r.m)}` : `${cod(r.m)}: o disparo cobre ${nf0.format(diasCobertura(r.sug, r.adu))} dias de consumo (acima de ${DIAS_MAX}). Motivo para aprovar`}</label>
+                  <input id={`mot-${r.m}`} value={mot} onInput={(e) => setMot((e.target as HTMLInputElement).value)} placeholder={acao === 'recusar' ? 'Ex.: item em descontinuação' : 'Ex.: lote mínimo do fornecedor'} ref={(el) => { if (el && !mot && document.activeElement !== el) el.focus(); }} />
+                  <button type="submit" class={acao === 'recusar' ? 'danger' : 'primary'} disabled={!mot.trim() || !!busy}>{acao === 'recusar' ? 'Recusar' : 'Aprovar com motivo'}</button>
                   <button type="button" onClick={() => setRecusa('')}>Cancelar</button>
                 </form>
               </td></tr>);
@@ -198,6 +224,14 @@ const cmp = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractio
 const nc = (x: number, dec = 0) => (Math.abs(x) >= 100_000 ? cmp.format(x) : dec ? nf.format(x) : nf0.format(x));
 const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
 const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+
+/** Dias de consumo que o disparo cobre; acima de 180 dias, alerta. */
+function Cobertura({ q, adu }: { q: number; adu: number }) {
+  const d = diasCobertura(q, adu);
+  if (!(q > 0)) return null;
+  const longo = d > DIAS_MAX;
+  return <div class={longo ? 'cob longo' : 'note'} title={longo ? `Cobre ${Number.isFinite(d) ? nf0.format(d) : '∞'} dias de consumo, acima de ${DIAS_MAX}: aprovar pede motivo` : `Cobre ${Number.isFinite(d) ? nf0.format(d) : '∞'} dias de consumo`}>{Number.isFinite(d) ? `${nf0.format(d)} d cob.` : 'sem ADU'}</div>;
+}
 
 /** Atraso do disparo: % do amarelo que o disparo consome (o que passa do verde), em valor e dias. */
 function Atraso({ r }: { r: AppRow }) {

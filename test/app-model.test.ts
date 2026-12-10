@@ -143,3 +143,13 @@ describe('resumo: índices centrais', () => {
     expect(o.otogV).toBe(100); expect(o.critV).toBe(80); expect(o.excV).toBe(300);
   });
 });
+
+import { diasCobertura, validaDecisao as vd } from '../src/app/model';
+describe('disparo acima de 180 dias', () => {
+  it('pede motivo para aprovar', () => {
+    expect(diasCobertura(1900, 10)).toBe(190);
+    expect(vd('aprovada', 1900, '2026-12-20', '', '2026-12-10', 10)).toMatch(/180/);
+    expect(vd('aprovada', 1900, '2026-12-20', 'lote do fornecedor', '2026-12-10', 10)).toBe('');
+    expect(vd('aprovada', 1000, '2026-12-20', '', '2026-12-10', 10)).toBe('');
+  });
+});
