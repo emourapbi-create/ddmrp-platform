@@ -5,7 +5,7 @@ import {
 } from '../model';
 import type { Ctx } from './ctx';
 import { Detalhe } from './detalhe';
-import { Select, fd, nf, nf0, remember, remembered, uniq } from './parts';
+import { Multi, Select, fd, has, joinSel, nf, nf0, remember, remembered, sel, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 
 const brlc = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 2 });
@@ -42,13 +42,14 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
     for (const g of grupos) for (const p of g.planejadores) m.set(p, [...(m.get(p) ?? []), g.nome]);
     return m;
   }, [grupos]);
-  const grupoSel = grupos.find((g) => g.id === gr);
-  const passa = (x: { u: string; t: string; pl: string }, ignoraT = false) => (ignoraT || !t || x.t === t) && (!u || x.u === u) && (!pl || x.pl === pl)
-    && (!grupoSel || grupoSel.planejadores.includes(x.pl));
+  const grupoSel = gr ? grupos.filter((g) => has(gr, g.id)) : null;
+  const plsGrupo = grupoSel && new Set(grupoSel.flatMap((g) => g.planejadores));
+  const passa = (x: { u: string; t: string; pl: string }, ignoraT = false) => (ignoraT || has(t, x.t)) && has(u, x.u) && has(pl, x.pl)
+    && (!plsGrupo || plsGrupo.has(x.pl));
   const base = useMemo(() => ctx.rows.filter((r) => !r.err && passa({ u: r.u, t: r.t, pl: r.pl })), [ctx.rows, t, u, pl, grupoSel]);
 
   const tipos = useMemo(() => [...new Set(ctx.rows.map((r) => r.t))].sort(ordT), [ctx.rows]);
-  const plOpts = useMemo(() => [...new Set(ctx.rows.filter((r) => (!u || r.u === u) && (!t || r.t === t)).map((r) => r.pl).filter(Boolean))].sort().map((x) => [x, x] as [string, string]), [ctx.rows, u, t]);
+  const plOpts = useMemo(() => [...new Set(ctx.rows.filter((r) => has(u, r.u) && has(t, r.t)).map((r) => r.pl).filter(Boolean))].sort().map((x) => [x, x] as [string, string]), [ctx.rows, u, t]);
   const semCusto = !ctx.rows.some((r) => r.pu > 0);
 
   return (
@@ -56,12 +57,16 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
       <div class="anbar">
         <div class="chips" role="group" aria-label="Ponto de desacoplamento">
           <button type="button" class={!t ? 'on' : ''} aria-pressed={!t} onClick={() => set('t', setT)('')}>Todos</button>
-          {tipos.map((x) => <button type="button" class={t === x ? 'on' : ''} aria-pressed={t === x} onClick={() => set('t', setT)(t === x ? '' : x)}>{TIPO_LABEL[x] ?? x}</button>)}
+          {tipos.map((x) => {
+            const on = !!t && has(t, x);
+            const toggle = () => { const cur = sel(t); const nx = on ? cur.filter((y) => y !== x) : [...cur, x]; set('t', setT)(!nx.length || nx.length === tipos.length ? '' : joinSel(nx)); };
+            return <button type="button" class={on ? 'on' : ''} aria-pressed={on} onClick={toggle}>{TIPO_LABEL[x] ?? x}</button>;
+          })}
         </div>
         <div class="filters f3">
-          <Select id="au" label="Unidade" value={u} onChange={set('u', setU)} options={uniq(ctx.rows, 'u')} all="Todas" />
-          <Select id="apl" label="Planejador" value={pl} onChange={set('pl', setPl)} options={plOpts} all="Todos" />
-          <Select id="agr" label="Grupo de planejamento" value={gr} onChange={set('gr', setGr)} options={grupos.map((g) => [g.id, g.nome])} all="Todos" />
+          <Multi id="au" label="Unidade" value={u} onChange={set('u', setU)} options={uniq(ctx.rows, 'u')} all="Todas" />
+          <Multi id="apl" label="Planejador" value={pl} onChange={set('pl', setPl)} options={plOpts} all="Todos" />
+          <Multi id="agr" label="Grupo de planejamento" value={gr} onChange={set('gr', setGr)} options={grupos.map((g) => [g.id, g.nome])} all="Todos" />
         </div>
       </div>
       <nav class="subtabs" aria-label="Análises">
@@ -69,7 +74,7 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
       </nav>
       {semCusto && <p class="warn">Esta rodada foi calculada sem o custo.xlsx, então os valores estão zerados. Inclua o arquivo na carga do dia e recalcule.</p>}
       {sub === 'unidades' ? <Niveis ctx={ctx} base={base} gruposDo={gruposDo} />
-        : sub === 'gerencial' ? <Gerencial base={base} tipos={t ? [t] : tipos} />
+        : sub === 'gerencial' ? <Gerencial base={base} tipos={t ? tipos.filter((x) => has(t, x)) : tipos} />
         : sub === 'historico' ? <Historico ctx={ctx} passa={passa} />
         : <Detalhe ctx={ctx} base={base} gruposDo={gruposDo} exportar={exportar} />}
       <p class="note">Valores = quantidade × custo unitário do SAP, item a item. Dias = valor ÷ consumo diário em valor (ADU × custo) do mesmo conjunto.

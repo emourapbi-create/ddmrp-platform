@@ -1,4 +1,59 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AppRow, Decision, Status, Zona } from '../model';
+
+/* ---------- seleção múltipla nos filtros: o valor é uma lista codificada em texto; vazio = todos ---------- */
+export const SEP = '\u001f';
+/** Nada marcado (o usuário desmarcou "Todos"). */
+export const NONE = '\u001e';
+export const sel = (v: string) => (v && v !== NONE ? v.split(SEP) : []);
+export const joinSel = (xs: string[]) => (xs.length ? xs.join(SEP) : NONE);
+/** O item passa no filtro: filtro vazio (todos) ou valor entre os marcados. */
+export const has = (v: string, x: string) => !v || (v !== NONE && sel(v).includes(x));
+
+/** Filtro com caixas de seleção: marque um ou vários; "Todos" marca e desmarca tudo. */
+export function Multi({ id, label, value, onChange, options, all = 'Todos' }: {
+  id: string; label: string; value: string; onChange: (v: string) => void; options: Array<[string, string]>; all?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: Event) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', h); document.addEventListener('keydown', k);
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); };
+  }, [open]);
+  const cur = sel(value).filter((x) => options.some(([v]) => v === x));
+  const none = value === NONE || (!!value && !cur.length);
+  const todos = !none && (!cur.length || cur.length === options.length);
+  const resumo = todos ? all : none ? 'Nenhum' : cur.length === 1 ? options.find(([v]) => v === cur[0])?.[1] ?? cur[0]
+    : cur.length === 2 ? cur.map((x) => options.find(([v]) => v === x)?.[1] ?? x).join(', ') : `${cur.length} selecionados`;
+  const toggle = (x: string) => {
+    const base = todos ? options.map(([v]) => v) : cur;
+    const next = base.includes(x) ? base.filter((y) => y !== x) : [...base, x];
+    onChange(next.length === options.length ? '' : joinSel(next));
+  };
+  const vis = q ? options.filter(([v, l]) => (l + ' ' + v).toLowerCase().includes(q.toLowerCase())) : options;
+  return (
+    <div class="multi" ref={ref}>
+      <label class="l" for={id}>{label}</label>
+      <button type="button" id={id} class={`msel ${todos ? '' : 'act'}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span>{resumo}</span>
+      </button>
+      {open && (
+        <div class="mpop" role="listbox" aria-multiselectable="true" aria-label={label}>
+          {options.length > 10 && <input type="search" placeholder="Procurar" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} aria-label={`Procurar em ${label}`} />}
+          <label class="mall"><input type="checkbox" checked={todos} onChange={() => onChange(todos ? NONE : '')} /> {all}</label>
+          <div class="mlist">
+            {vis.map(([v, l]) => <label><input type="checkbox" checked={todos || cur.includes(v)} onChange={() => toggle(v)} /> {l}</label>)}
+          </div>
+          {!todos && <button type="button" class="sm" onClick={() => onChange('')}>Voltar para todos</button>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export const nf = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 export const nf0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });

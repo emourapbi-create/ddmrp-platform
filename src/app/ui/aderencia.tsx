@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { aderencia, indiceAderencia, type AppRow, type StAderencia } from '../model';
 import type { Ctx } from './ctx';
-import { Pager, Select, cod, nf0, uniq } from './parts';
+import { Multi, Pager, cod, has, joinSel, nf0, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 import { useFilters } from './views';
 
@@ -27,7 +27,7 @@ function disparo(r: AppRow, ctx: Ctx) {
 /** Aderência do planejamento: ordens abertas no SAP × NIPs abertas + disparo. */
 export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string, rows: Record<string, unknown>[]) => Promise<void> }) {
   const f = useFilters('d.', ctx);
-  const [st, setSt] = useState<StAderencia | ''>('');
+  const [st, setSt] = useState<string>(joinSel(['abrir', 'corte']));
   const [page, setPage] = useState(0);
   const [msg, setMsg] = useState('');
   const [sortK, setSortK] = useState<SK>('valor');
@@ -41,7 +41,7 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
     for (const { a } of all) { o[a.st].n++; o[a.st].v += a.valor; }
     return { ...o, ind: indiceAderencia(all.filter((x) => x.a.st !== 'sem').map((x) => x.a)) };
   }, [all]);
-  const view = useMemo(() => all.filter(({ a }) => (st ? a.st === st : a.st !== 'ok'))
+  const view = useMemo(() => all.filter(({ a }) => has(st, a.st))
     .sort((x, y) => {
       const vx = val(x, sortK), vy = val(y, sortK);
       return (typeof vx === 'number' ? vx - (vy as number) : String(vx).localeCompare(String(vy))) * sortD || y.a.valor - x.a.valor;
@@ -52,7 +52,7 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
     </th>
   );
   const pages = Math.max(1, Math.ceil(view.length / PS)); const pg = Math.min(page, pages - 1);
-  const pick = (s: StAderencia | '') => { setSt(st === s ? '' : s); setPage(0); };
+  const pick = (s: StAderencia) => { setSt(st === s ? joinSel(['abrir', 'corte']) : s); setPage(0); };
 
   const exp = async () => {
     setMsg('');
@@ -92,11 +92,11 @@ export function Aderencia({ ctx, exportar }: { ctx: Ctx; exportar: (name: string
       </div>
       <div class="filters">
         <div><label class="l" for="dq">Buscar material ou descrição</label><input id="dq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
-        {f.plOpts.length > 0 && <Select id="dpl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
-        <Select id="du" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
-        <Select id="dt" label="Desacoplamento" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
-        <Select id="ds" label="Situação" value={st} onChange={(v) => { setSt(v as StAderencia | ''); setPage(0); }}
-          options={[['abrir', 'Abrir ordem'], ['corte', 'Potencial de corte'], ['ok', 'Aderente']]} all="Abrir ordem e corte" />
+        {f.plOpts.length > 0 && <Multi id="dpl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
+        <Multi id="du" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Multi id="dt" label="Desacoplamento" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
+        <Multi id="ds" label="Situação" value={st} onChange={(v) => { setSt(v); setPage(0); }}
+          options={[['abrir', 'Abrir ordem'], ['corte', 'Potencial de corte'], ['ok', 'Aderente']]} all="Todas" />
       </div>
       <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença (quantidade × custo), do maior para o menor.</span><span class="grow" /><span class="note" role="status">{msg}</span><button type="button" onClick={exp}>Baixar Excel</button></div>
       <div class="scroll"><table class="plan fixo">

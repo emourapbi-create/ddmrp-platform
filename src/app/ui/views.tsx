@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { alertaEstoque, atrasoDisparo, type Alerta, type AppRow } from '../model';
 import type { Ctx } from './ctx';
 import {
-  BufferBar, Pager, cod, SL, Select, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq,
+  BufferBar, Pager, cod, SL, Select, Multi, has, sel as selOf, NONE, StatusTag, ZL, ZONES, ZoneTag, fd, nf, nf0, pct, remember, remembered, situacao, uniq,
 } from './parts';
 
 const PS = 100;
@@ -12,14 +12,14 @@ export function useFilters(prefix: string, ctx: Ctx) {
   const [q, setQ] = useState('');
   const [pl, setPl0] = useState(remembered(prefix + 'pl', ctx.meus.size ? '__meus' : ''));
   const setPl = (v: string) => { setPl0(v); remember(prefix + 'pl', v); };
-  const plOk = (r: AppRow) => (pl === '__meus' ? !ctx.meus.size || ctx.meus.has(r.pl) : !pl || r.pl === pl);
+  const plOk = (r: AppRow) => !pl || (pl !== NONE && selOf(pl).some((v) => (v === '__meus' ? !ctx.meus.size || ctx.meus.has(r.pl) : v === r.pl)));
   const plOpts: Array<[string, string]> = [...(ctx.meus.size ? [['__meus', 'Meus planejadores'] as [string, string]] : []),
     ...[...new Set(ctx.rows.map((r) => r.pl).filter(Boolean))].sort().map((x) => [x, x] as [string, string])];
   const [u, setU0] = useState(remembered(prefix + 'u'));
   const [t, setT0] = useState(remembered(prefix + 't'));
   const setU = (v: string) => { setU0(v); remember(prefix + 'u', v); };
   const setT = (v: string) => { setT0(v); remember(prefix + 't', v); };
-  const match = (r: AppRow) => plOk(r) && (!u || r.u === u) && (!t || r.t === t)
+  const match = (r: AppRow) => plOk(r) && has(u, r.u) && has(t, r.t)
     && (!q || r.m.toLowerCase().includes(q.toLowerCase()) || r.d.toLowerCase().includes(q.toLowerCase()));
   return { q, setQ, u, setU, t, setT, pl, setPl, plOpts, match };
 }
@@ -27,12 +27,12 @@ export function useFilters(prefix: string, ctx: Ctx) {
 /* ---------------- Planejamento ---------------- */
 
 type Sit = 'pendente' | 'ordens' | 'atrasados' | 'decididas' | 'recusada' | 'todos';
-const SITS: Array<[Sit, string]> = [['todos', 'Todos os itens'], ['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (além do verde)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
+const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (além do verde)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
   const [z, setZ] = useState('');
-  const [sit, setSit] = useState<Sit>('todos');
+  const [sit, setSit] = useState<string>('');
   const [sortK, setSortK] = useState<SortK>('camada');
   const [sortD, setSortD] = useState(1);
   const [page, setPage] = useState(0);
@@ -54,9 +54,11 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
 
   const view = useMemo(() => {
     const v = base.filter((r) => {
-      if (z && r.z !== z) return false;
+      if (!has(z, r.z)) return false;
+      if (!sit) return true;
+      if (sit === NONE) return false;
       const s = situacao(r, ctx.decisions.get(r.m));
-      return sit === 'todos' ? true : sit === 'ordens' ? r.sug > 0 : sit === 'atrasados' ? atrasoDisparo(r).dias > 0 : sit === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === sit;
+      return selOf(sit).some((x) => x === 'ordens' ? r.sug > 0 : x === 'atrasados' ? atrasoDisparo(r).dias > 0 : x === 'decididas' ? s === 'aprovada' || s === 'ajustada' : s === x);
     });
     return v.sort((a, b) => {
       if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;
@@ -96,8 +98,8 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   return (
     <section>
       <div class="kpis">
-        {kpi('itens', 'Itens', () => { setZ(''); setSit('todos'); reset(); }, !z && sit === 'todos')}
-        {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); setSit('todos'); reset(); }, z === zz && sit === 'todos', zz))}
+        {kpi('itens', 'Itens', () => { setZ(''); setSit(''); reset(); }, !z && !sit)}
+        {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); setSit(''); reset(); }, z === zz && !sit, zz))}
         {kpi('pendente', 'Pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
         {kpi('atrasados', 'Disparos atrasados', () => { setSit('atrasados'); setZ(''); reset(); }, sit === 'atrasados')}
         {kpi('aprovada', 'Aprovadas', () => { setSit('decididas'); reset(); }, sit === 'decididas')}
@@ -106,11 +108,11 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       </div>
       <div class="filters">
         <div><label class="l" for="pq">Buscar material ou descrição</label><input id="pq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); reset(); }} /></div>
-        {f.plOpts.length > 0 && <Select id="ppl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); reset(); }} options={f.plOpts} all="Todos" />}
-        <Select id="pu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); reset(); }} options={uniq(ctx.rows, 'u')} all="Todas" />
-        <Select id="pt" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); reset(); }} options={uniq(ctx.rows, 't')} all="Todos" />
-        <Select id="pz" label="Zona" value={z} onChange={(v) => { setZ(v); reset(); }} options={ZONES.map((x) => [x, ZL[x]])} all="Todas" />
-        <Select id="ps" label="Situação" value={sit} onChange={(v) => { setSit(v as Sit); reset(); }} options={SITS} />
+        {f.plOpts.length > 0 && <Multi id="ppl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); reset(); }} options={f.plOpts} all="Todos" />}
+        <Multi id="pu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); reset(); }} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Multi id="pt" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); reset(); }} options={uniq(ctx.rows, 't')} all="Todos" />
+        <Multi id="pz" label="Zona" value={z} onChange={(v) => { setZ(v); reset(); }} options={ZONES.map((x) => [x, ZL[x]])} all="Todas" />
+        <Multi id="ps" label="Situação" value={sit} onChange={(v) => { setSit(v); reset(); }} options={SITS} all="Todos os itens" />
       </div>
 
       <div class="toolbar">
@@ -225,9 +227,9 @@ export function Execucao({ ctx }: { ctx: Ctx }) {
       </div>
       <div class="filters f3">
         <div><label class="l" for="eq">Buscar material ou descrição</label><input id="eq" type="search" value={f.q} onInput={(e) => { f.setQ((e.target as HTMLInputElement).value); setPage(0); }} /></div>
-        {f.plOpts.length > 0 && <Select id="epl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
-        <Select id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
-        <Select id="et" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't')} all="Todos" />
+        {f.plOpts.length > 0 && <Multi id="epl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
+        <Multi id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Multi id="et" label="Tipo" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't')} all="Todos" />
       </div>
       <div class="scroll"><table class="plan">
         <thead><tr><th>Alerta</th><th>Item</th><th class="n">Estoque / vermelho</th><th class="n">NIPs abertas</th><th class="n">ADU · cobertura</th><th>Zona do fluxo</th></tr></thead>
