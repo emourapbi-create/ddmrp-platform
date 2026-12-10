@@ -4,8 +4,8 @@
  *    (linhas sem depósito no relatório são totais do centro e duplicariam o saldo).
  *    Desse total sai a quantidade em kanban do Lift (kanban lift.xlsx), sem ficar negativo.
  *  - Ordens abertas = apenas NIPs (Qtd.plan. do relatório nips). OPs e OCs ficam fora por ora.
- *  - Demanda qualificada = carteira (própria + explodida) do dia. Sem atraso (é questão de entrega,
- *    não de consumo), sem picos e sem reservas.
+ *  - Fluxo líquido = estoque + NIPs. A carteira (do dia ou em atraso) não é descontada: no piloto ela
+ *    serve só de referência para o ADU (Eduardo, 09/12/2026).
  */
 
 export interface StockRow { material: string; deposito: string | null; livre: number; qualidade: number }
@@ -36,6 +36,6 @@ export function nipsByItem(rows: NipRow[]): Map<string, number> {
   return out;
 }
 
-export function qualifiedDemand(byDay: Map<string, number> | undefined, hoje: Date): number {
-  return byDay?.get(hoje.toISOString().slice(0, 10)) ?? 0;
+export function netFlow(estoque: number, nips: number): number {
+  return estoque + nips;
 }

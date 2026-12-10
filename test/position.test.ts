@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nipsByItem, qualifiedDemand, stockByItem } from '../src/engine';
+import { netFlow, nipsByItem, stockByItem } from '../src/engine';
 
 describe('posição', () => {
   it('estoque ignora linhas sem depósito', () => {
@@ -20,8 +20,7 @@ describe('posição', () => {
   it('NIPs somadas por item', () => {
     expect(nipsByItem([{ material: 'A', qtd: 2 }, { material: 'A', qtd: 3 }]).get('A')).toBe(5);
   });
-  it('demanda qualificada = só a do dia, sem atraso', () => {
-    const m = new Map([['2026-12-01', 2], ['2026-12-09', 5], ['2026-12-10', 7]]);
-    expect(qualifiedDemand(m, new Date('2026-12-09T00:00:00Z'))).toBe(5);
+  it('fluxo líquido = estoque + NIPs', () => {
+    expect(netFlow(13.003, 105)).toBeCloseTo(118.003, 9);
   });
 });

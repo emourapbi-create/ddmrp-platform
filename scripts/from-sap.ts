@@ -7,7 +7,7 @@
 import * as XLSX from 'xlsx';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, resolveDemandParams, stockByItem, nipsByItem, qualifiedDemand, type DafRow, type TipoDia } from '../src/engine';
+import { aduFromDemand, dailyDemand, explosionFactors, horizonDays, resolveDemandParams, stockByItem, nipsByItem, netFlow, type DafRow, type TipoDia } from '../src/engine';
 
 const dir = process.argv[2];
 const hoje = new Date((process.argv[3] ?? new Date().toISOString().slice(0, 10)) + 'T00:00:00Z');
@@ -84,7 +84,7 @@ for (const r of params) {
   const e = estoque.get(mat) ?? 0, n = nips.get(mat) ?? 0;
   if (close(e, num(r.ESTOQUE))) okE++;
   if (close(n, num(r.NIPs))) okN2++;
-  const fl = e + n - qualifiedDemand(dem.get(mat), hoje);
+  const fl = netFlow(e, n);
   if (close(fl, num(r.FLUXO_LIQUIDO))) okFl++;
 }
 console.log(`Estoque igual ao antigo: ${pct(okE, params.length)} | NIPs: ${pct(okN2, params.length)} | Fluxo líquido: ${pct(okFl, params.length)}`);

@@ -15,7 +15,7 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 | Variabilidade | desvio / ADU; L se < VAR LIM INF, H se > VAR LIM SUP, senão M; ADU = 0 → M |
 | Lead time | S se DLT ≤ DLT LIM INF, L se DLT > DLT LIM SUP, senão M |
 | Zonas | Y = ADU×DLT; R1 = Y×fator LT; R2 = R1×fator var; G = máx(MOQ, ADU×ciclo desejado, R1), 0 sem ADU |
-| Fluxo líquido | estoque + ordens abertas − demanda qualificada |
+| Fluxo líquido | estoque + NIPs |
 | NIP | 0 se TOG = 0 ou FL > TOY; senão round(TOG − FL) (negativo = excesso) |
 
 ## Demanda e ADU (piloto)
@@ -28,7 +28,7 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 ## Posição (piloto)
 - Estoque = Utilização livre + Controle de qualidade, só linhas com depósito, menos a quantidade em kanban do Lift (kanban lift.xlsx), mínimo zero.
 - Ordens abertas = apenas NIPs (nips.XLSX). OPs e OCs ficam fora por ora.
-- Demanda qualificada = carteira (própria + explodida) do dia. Atraso não entra no ADU nem no fluxo líquido.
+- Fluxo líquido = estoque + NIPs. A carteira não é descontada (do dia nem em atraso); ela serve só para o ADU.
 
 ## Fora do escopo por enquanto
 - Demanda de pico (picos qualificados) não entra no fluxo líquido.
