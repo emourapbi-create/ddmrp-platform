@@ -27,7 +27,7 @@ export function useFilters(prefix: string, ctx: Ctx) {
 /* ---------------- Planejamento ---------------- */
 
 type Sit = 'pendente' | 'ordens' | 'atrasados' | 'decididas' | 'recusada' | 'todos';
-const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (fluxo no vermelho)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
+const SITS: Array<[Sit, string]> = [['ordens', 'Só itens com disparo'], ['atrasados', 'Disparos atrasados (maiores que o verde)'], ['pendente', 'Disparos pendentes'], ['decididas', 'Disparos aprovados e ajustados'], ['recusada', 'Disparos recusados']];
 
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
@@ -62,7 +62,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
     });
     return v.sort((a, b) => {
       if (sortK === 'camada') return (camadaOrd(a) - camadaOrd(b) || a.pr - b.pr) * sortD;
-      const val = (r: AppRow) => (sortK === 'otog' ? otog(r) * (r.pu || 1) : sortK === 'atraso' ? atrasoDisparo(r).dias : r[sortK as keyof AppRow]);
+      const val = (r: AppRow) => (sortK === 'otog' ? otog(r) * (r.pu || 1) : sortK === 'atraso' ? atrasoDisparo(r).valor || atrasoDisparo(r).excedente * 1e-6 : r[sortK as keyof AppRow]);
       const x = val(a), y = val(b);
       return (typeof x === 'number' ? x - (y as number) : String(x).localeCompare(String(y))) * sortD;
     });
@@ -136,7 +136,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('camada', 'Camada · % buffer')}{th('tog', 'Buffer · TOG')}{th('fl', 'Fluxo líquido', true)}{th('sug', 'Disparo', true)}{th('atraso', 'Atraso disparo · % amarelo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.map((r) => {
@@ -181,13 +181,13 @@ const nc = (x: number, dec = 0) => (Math.abs(x) >= 100_000 ? cmp.format(x) : dec
 const brlC = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', notation: 'compact', maximumFractionDigits: 1 });
 const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
 
-/** Atraso do disparo em dias: fluxo líquido abaixo do TOY, sobre a ADU. */
+/** Atraso do disparo: % do amarelo que o disparo consome (o que passa do verde), em valor e dias. */
 function Atraso({ r }: { r: AppRow }) {
   const a = atrasoDisparo(r);
-  if (!a.dias) return <span class="note">·</span>;
+  if (!a.excedente) return <span class="note">{r.sug > 0 ? 'no verde' : '·'}</span>;
   return (
-    <span class={`atr atr-${a.nivel}`} title={`Disparo ${nf0.format(r.sug)} = ${nf.format(a.xVerde)}× o verde. Excedente ${nf0.format(a.excedente)} além do verde.${a.nivel === 'critico' ? ' Fluxo líquido já dentro do vermelho.' : ''}`}>
-      <b>{nf0.format(Math.ceil(a.dias))} d</b><small>{nf.format(a.xVerde)}× verde</small>
+    <span class={`atr atr-${a.nivel}`} title={`Disparo ${nf0.format(r.sug)}, verde ${nf0.format(r.tog - r.toy)}: ${nf0.format(a.excedente)} além do verde, ${Number.isFinite(a.pctAmarelo) ? pct(a.pctAmarelo) : '—'} do amarelo (${nf.format(a.dias)} dias de consumo).${a.valor ? ` Valor ${brl0.format(a.valor)}.` : ''}`}>
+      <b>{Number.isFinite(a.pctAmarelo) ? pct(a.pctAmarelo) : '—'}</b><small>{a.valor ? brlC.format(a.valor) : `${nf0.format(Math.ceil(a.dias))} d`} do amarelo</small>
     </span>
   );
 }

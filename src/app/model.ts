@@ -284,20 +284,20 @@ export function snapshot(id: string, rows: AppRow[]): Snapshot {
 }
 
 /**
- * Atraso do disparo: o ideal é disparar quando o fluxo líquido cruza o topo do amarelo (TOY), com um disparo do
- * tamanho do verde. O quanto o fluxo líquido está abaixo do TOY é o disparo além do verde; em dias de consumo é o atraso.
+ * Atraso do disparo (Eduardo 10/12): o ideal é o disparo do tamanho exato do verde, protegido pelo lead time.
+ * O que passa do verde (disparo − verde) é o quanto ele "come" do amarelo, que é o tempo previsto para a reposição.
+ * Risco = excedente ÷ amarelo; valor = excedente × custo; dias = excedente ÷ ADU. Crítico quando consome todo o amarelo.
  */
-export function atrasoDisparo(r: AppRow): { dias: number; excedente: number; xVerde: number; nivel: '' | 'alerta' | 'critico' } {
-  if (!(r.sug > 0) || !(r.tog > 0) || r.fl >= r.toy) return { dias: 0, excedente: 0, xVerde: 0, nivel: '' };
-  const excedente = r.toy - r.fl; const verde = r.tog - r.toy;
-  return { dias: r.adu > 0 ? excedente / r.adu : 0, excedente, xVerde: verde > 0 ? r.sug / verde : 0, nivel: r.fl <= r.tor ? 'critico' : 'alerta' };
+export function atrasoDisparo(r: AppRow): { excedente: number; pctAmarelo: number; valor: number; dias: number; nivel: '' | 'alerta' | 'critico' } {
+  const verde = r.tog - r.toy, amarelo = r.toy - r.tor;
+  const excedente = r.sug > 0 && r.tog > 0 ? Math.max(0, r.sug - Math.max(0, verde)) : 0;
+  if (!(excedente > 1e-9)) return { excedente: 0, pctAmarelo: 0, valor: 0, dias: 0, nivel: '' };
+  const pctAmarelo = amarelo > 0 ? excedente / amarelo : Infinity;
+  return { excedente, pctAmarelo, valor: excedente * (r.pu > 0 ? r.pu : 0), dias: r.adu > 0 ? excedente / r.adu : 0, nivel: pctAmarelo >= 1 ? 'critico' : 'alerta' };
 }
 
-/**
- * Disparo atrasado: o disparo saiu com o fluxo líquido já no vermelho (consumiu todo o amarelo).
- * Obs.: "disparo maior que o verde" vale para quase todo disparo (NIP = TOG − FL ≥ verde quando FL < TOY), por isso não serve de índice.
- */
-export const disparoAtrasado = (r: AppRow) => atrasoDisparo(r).nivel === 'critico';
+/** Disparo em atraso: maior que a camada verde (invade o amarelo). */
+export const disparoAtrasado = (r: AppRow) => atrasoDisparo(r).excedente > 0;
 
 /** Disparo considerado na aderência: o decidido pelo planejador (ajustado ou recusado) ou a sugestão. */
 export function disparoDecidido(r: AppRow, d?: Decision): number {
@@ -337,11 +337,11 @@ export function indiceAderencia(list: Array<{ valor: number; valorPlan: number; 
 export interface Ind {
   n: number; buf: number;
   otogN: number; otogV: number;
-  disp: number; dispAtr: number; dispAtrV: number;
+  disp: number; dispAtr: number; dispAtrV: number; dispAmV: number;
   crit: number; critV: number; exc: number; excV: number;
   adeN: number; dv: number; pv: number; corteN: number; corteV: number;
 }
-export const indZero = (): Ind => ({ n: 0, buf: 0, otogN: 0, otogV: 0, disp: 0, dispAtr: 0, dispAtrV: 0, crit: 0, critV: 0, exc: 0, excV: 0, adeN: 0, dv: 0, pv: 0, corteN: 0, corteV: 0 });
+export const indZero = (): Ind => ({ n: 0, buf: 0, otogN: 0, otogV: 0, disp: 0, dispAtr: 0, dispAtrV: 0, dispAmV: 0, crit: 0, critV: 0, exc: 0, excV: 0, adeN: 0, dv: 0, pv: 0, corteN: 0, corteV: 0 });
 export function indAdd(o: Ind, r: AppRow, d?: Decision): Ind {
   if (r.err) return o;
   const p = r.pu > 0 ? r.pu : 0;
@@ -349,7 +349,7 @@ export function indAdd(o: Ind, r: AppRow, d?: Decision): Ind {
   if (!(r.tog > 0)) return o;
   o.buf++;
   if (r.fl > r.tog) { o.otogN++; o.otogV += (r.fl - r.tog) * p; }
-  if (r.sug > 0) { o.disp++; if (disparoAtrasado(r)) { o.dispAtr++; o.dispAtrV += r.sug * p; } }
+  if (r.sug > 0) { o.disp++; const a = atrasoDisparo(r); o.dispAmV += Math.max(0, r.toy - r.tor) * p; if (a.excedente > 0) { o.dispAtr++; o.dispAtrV += a.valor; } }
   const e = execucao(r);
   if (e.st === 'ruptura' || e.st === 'critico') { o.crit++; o.critV += Math.max(0, e.b.min - r.est) * p; }
   if (e.st === 'excesso') { o.exc++; o.excV += (r.est - e.b.tog) * p; }
@@ -359,7 +359,7 @@ export function indAdd(o: Ind, r: AppRow, d?: Decision): Ind {
 }
 export const indPct = (o: Ind) => ({
   otog: o.buf ? o.otogN / o.buf : null,
-  disp: o.disp ? o.dispAtr / o.disp : null,
+  disp: o.dispAmV > 0 ? o.dispAtrV / o.dispAmV : null,  // quanto do amarelo os disparos consomem, a custo
   crit: o.buf ? o.crit / o.buf : null,
   exc: o.buf ? o.exc / o.buf : null,
   ade: o.pv > 0 ? Math.max(0, 1 - o.dv / o.pv) : null,

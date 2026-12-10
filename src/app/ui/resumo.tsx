@@ -15,7 +15,7 @@ const node = (key: string, label: string, level: number, o: Partial<Node> = {}):
 type Met = 'otog' | 'disp' | 'crit' | 'exc' | 'ade';
 const MET: Array<{ k: Met; nome: string; dica: string; cls: string }> = [
   { k: 'otog', nome: 'OTOG', dica: 'Itens com fluxo líquido acima do TOG ÷ itens com buffer. Valor = excesso acima do TOG × custo.', cls: 'mb-blu' },
-  { k: 'disp', nome: 'Disparos atrasados', dica: 'Disparos que saíram com o fluxo líquido já no vermelho (todo o amarelo consumido) ÷ itens com disparo. Valor = disparo × custo.', cls: 'mb-yel' },
+  { k: 'disp', nome: 'Disparo no amarelo', dica: 'Quanto do amarelo os disparos consomem: (disparo − verde) × custo ÷ amarelo × custo, nos itens com disparo. Valor = excedente além do verde × custo.', cls: 'mb-yel' },
   { k: 'crit', nome: 'Críticos na execução', dica: 'Itens com estoque abaixo da metade do vermelho (ou zerado) ÷ itens com buffer. Valor = falta até o estoque mínimo × custo.', cls: 'mb-red' },
   { k: 'exc', nome: 'Excesso na execução', dica: 'Itens com estoque acima do TOG da execução (vermelho + verde) ÷ itens com buffer. Valor = estoque acima desse limite × custo.', cls: 'mb-blu' },
   { k: 'ade', nome: 'Aderência ao plano', dica: '1 − desvio ÷ planejado, a custo (planejado = NIPs abertas + disparo). Valor = potencial de corte.', cls: 'mb-grn' },
@@ -48,7 +48,7 @@ export function Resumo({ ctx, base, escopo }: { ctx: Ctx; base: AppRow[]; escopo
   };
   const sub = (o: Ind, k: Met) =>
     k === 'otog' ? `${nf0.format(o.otogN)} itens · ${brlC.format(o.otogV)}`
-      : k === 'disp' ? `${nf0.format(o.dispAtr)} de ${nf0.format(o.disp)} · ${brlC.format(o.dispAtrV)}`
+      : k === 'disp' ? `${nf0.format(o.dispAtr)} de ${nf0.format(o.disp)} · ${brlC.format(o.dispAtrV)} no amarelo`
         : k === 'crit' ? `${nf0.format(o.crit)} itens · falta ${brlC.format(o.critV)}`
           : k === 'exc' ? `${nf0.format(o.exc)} itens · ${brlC.format(o.excV)}`
             : semOrdens ? 'sem ordens na carga' : `corte ${brlC.format(o.corteV)} · ${nf0.format(o.corteN)} itens`;

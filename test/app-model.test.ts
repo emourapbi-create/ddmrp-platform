@@ -77,14 +77,15 @@ describe('análise em valor', () => {
 
 import { atrasoDisparo } from '../src/app/model';
 describe('atraso do disparo', () => {
-  const base = { tor: 100, toy: 300, tog: 400, adu: 10 } as any;
-  it('sem atraso quando o fluxo está no amarelo alto ou não há disparo', () => {
-    expect(atrasoDisparo({ ...base, fl: 350, sug: 0 }).dias).toBe(0);
+  const base = { tor: 100, toy: 300, tog: 400, adu: 10, pu: 2 } as any; // verde 100, amarelo 200
+  it('disparo igual ao verde não tem atraso', () => {
+    expect(atrasoDisparo({ ...base, sug: 100 }).excedente).toBe(0);
+    expect(atrasoDisparo({ ...base, sug: 0 }).nivel).toBe('');
   });
-  it('dias = (TOY − FL) / ADU, nível pelo vermelho', () => {
-    const a = atrasoDisparo({ ...base, fl: 200, sug: 200 });
-    expect(a.dias).toBe(10); expect(a.excedente).toBe(100); expect(a.xVerde).toBe(2); expect(a.nivel).toBe('alerta');
-    expect(atrasoDisparo({ ...base, fl: 50, sug: 350 }).nivel).toBe('critico');
+  it('% do amarelo = (disparo − verde) ÷ amarelo, valorizado pelo custo', () => {
+    const a = atrasoDisparo({ ...base, sug: 200 });
+    expect(a.excedente).toBe(100); expect(a.pctAmarelo).toBe(0.5); expect(a.valor).toBe(200); expect(a.dias).toBe(10); expect(a.nivel).toBe('alerta');
+    expect(atrasoDisparo({ ...base, sug: 350 }).nivel).toBe('critico');
   });
 });
 
