@@ -34,6 +34,8 @@ export function parseCadastro(d: ArrayBuffer | Uint8Array): CadastroRow[] {
     material: str(r.Material), descricao: str(r['Texto breve de material']), unidade: str(r['Denominação']),
     familia: str(r['Família']), tmat: str(r.TMat), tipSupr: str(r['TipSupr.']), umb: str(r.UMB),
     tem: num(r.TEM), pep: num(r.PEP), moq: num(r['TamMínLote']), loteMultiplo: num(r['ValArredond.']),
+    ...(r.SM != null && str(r.SM) !== '' ? { status: str(r.SM).padStart(2, '0') } : {}),
+    ...(r['Válido até'] != null ? { validade: dk(r['Válido até']) || str(r['Válido até']).slice(0, 10) } : {}),
   }));
 }
 

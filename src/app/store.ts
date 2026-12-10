@@ -38,6 +38,9 @@ export interface Store {
   /** Cadastro de parâmetros dos itens (antigo ajustes.xlsx), em blocos em cfg/aj-N; resumo em cfg/ajustes. */
   loadAjustes(): Promise<{ meta: AjustesMeta | null; rows: AjusteCad[] }>;
   saveAjustes(rows: AjusteCad[], by: string, onProgress?: (d: number, t: number) => void): Promise<void>;
+  /** Lista de terceirizados (tercerizados.xlsx): códigos, em blocos (cfg/tercl + cfg/tl-N). */
+  loadTerc(): Promise<{ meta: AjustesMeta | null; codes: string[] }>;
+  saveTerc(codes: string[], by: string): Promise<void>;
 }
 
 /* ---------------- banco do artefato ---------------- */
@@ -175,6 +178,28 @@ export class DbStore implements Store {
     } catch (e) { throw new Error(msg(e)); }
   }
 
+  async loadTerc() {
+    try {
+      const m = await retry<any>(() => this.db.doc('cfg/tercl').get());
+      if (!m.exists) return { meta: null, codes: [] };
+      const meta = m.data() as AjustesMeta;
+      const parts = await Promise.all(Array.from({ length: meta.chunks }, (_, i) => retry<any>(() => this.db.doc(`cfg/tl-${i}`).get())));
+      return { meta, codes: parts.flatMap((p: any) => (p.exists ? (p.data().c as string[]) : [])) };
+    } catch (e) { throw new Error(msg(e)); }
+  }
+
+  async saveTerc(codes: string[], by: string) {
+    const N = 4000, chunks: string[][] = [];
+    for (let i = 0; i < codes.length; i += N) chunks.push(codes.slice(i, i + N));
+    try {
+      const old = await this.db.doc('cfg/tercl').get();
+      const oldN = old.exists ? (old.data() as AjustesMeta).chunks : 0;
+      for (let i = 0; i < chunks.length; i++) await retry<any>(() => this.db.doc(`cfg/tl-${i}`).set({ c: chunks[i] }));
+      for (let i = chunks.length; i < oldN; i++) await retry<any>(() => this.db.doc(`cfg/tl-${i}`).delete());
+      await retry<any>(() => this.db.doc('cfg/tercl').set({ n: codes.length, chunks: chunks.length, at: new Date().toISOString(), by }));
+    } catch (e) { throw new Error(msg(e)); }
+  }
+
   async listHist() {
     const s = await retry<any>(() => this.db.collection('hist').get());
     return (s.docs.map((d: any) => d.data()) as Snapshot[]).filter((x) => x?.id).sort((a, b) => a.id.localeCompare(b.id));
@@ -225,6 +250,9 @@ export class MemoryStore implements Store {
   private aj: { meta: AjustesMeta | null; rows: AjusteCad[] } = { meta: null, rows: ((globalThis as any).__DDMRP_AJ__ ?? []) as AjusteCad[] };
   async loadAjustes() { return { meta: this.aj.rows.length ? (this.aj.meta ?? { n: this.aj.rows.length, chunks: 1, at: '', by: 'local' }) : null, rows: [...this.aj.rows] }; }
   async saveAjustes(rows: AjusteCad[], by: string) { this.aj = { meta: { n: rows.length, chunks: 1, at: new Date().toISOString(), by }, rows: [...rows] }; }
+  private tl: { meta: AjustesMeta | null; codes: string[] } = { meta: null, codes: [] };
+  async loadTerc() { return { meta: this.tl.meta, codes: [...this.tl.codes] }; }
+  async saveTerc(codes: string[], by: string) { this.tl = { meta: { n: codes.length, chunks: 1, at: new Date().toISOString(), by }, codes: [...codes] }; }
   async itemHistory(material: string, runIds: string[]) {
     return runIds.flatMap((run) => { const d = this.dec.get(run)?.get(material); return d ? [{ run, d }] : []; });
   }

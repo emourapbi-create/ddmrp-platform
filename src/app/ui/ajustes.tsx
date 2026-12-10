@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { tercSemLt, type AjusteCad, type AjustesMeta } from '../model';
+import { type AjusteCad, type AjustesMeta } from '../model';
 import type { Ctx } from './ctx';
 import { useSaver } from './cadastros';
 import { Multi, Pager, cod, fdt, has, nf0, sel as selOf, NONE } from './parts';
@@ -25,7 +25,10 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
   const [imp, setImp] = useState<{ rows: AjusteCad[]; aj: boolean; nCusto: number; semCusto: number; nomes: string } | null>(null);
   const [semC, setSemC] = useState(false);
   const [alertaT, setAlertaT] = useState(false);
-  const [impT, setImpT] = useState<{ rows: AjusteCad[]; lista: number; n: number; nDd: number; alerta: AjusteCad[]; novos: number; saem: number } | null>(null);
+  const [impT, setImpT] = useState<{ codes: string[]; antes: number; novos: number; saem: number } | null>(null);
+  const [tl, setTl] = useState<{ n: number; at: string; by: string } | null>(null);
+  const [tlCodes, setTlCodes] = useState<string[]>([]);
+  useEffect(() => { ctx.store.loadTerc().then((t) => { setTl(t.meta); setTlCodes(t.codes); }, () => {}); }, [ctx.store]);
   const [q, setQ] = useState(''); const [calc, setCalc] = useState('DDMRP'); const [td, setTd] = useState(''); const [u, setU] = useState('');
   const [page, setPage] = useState(0);
   const [novo, setNovo] = useState<AjusteCad>(vazio());
@@ -33,11 +36,14 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
   useEffect(() => { recarrega(); }, [ctx.store]);
 
   const rowOf = useMemo(() => new Map(ctx.rows.map((r) => [r.m, r])), [ctx.rows]);
+  /** Terceirizado pela estrutura (filho imediato na lista), calculado na última rodada; sem LT terc. = alerta. */
+  const ehTerc = (a: AjusteCad) => !!rowOf.get(a.m)?.tc;
+  const tercSemLt = (a: AjusteCad) => ehTerc(a) && !(a.ltTerc > 0);
   const origOf = useMemo(() => new Map(orig.map((a) => [a.m, JSON.stringify(a)])), [orig]);
   const mudou = (a: AjusteCad) => origOf.get(a.m) !== JSON.stringify(a);
   const nMud = useMemo(() => list.filter(mudou).length + Math.max(0, orig.length - list.length), [list, origOf]);
   const dirty = nMud > 0 || list.length !== orig.length;
-  const cnt = useMemo(() => { const c: Record<string, number> = { DDMRP: 0, MRP: 0, PMP: 0, sem: 0, terc: 0, tsl: 0 }; for (const a of list) { c[a.calc] = (c[a.calc] ?? 0) + 1; if (a.calc === 'DDMRP' && !(a.pu ?? 0)) c.sem++; if (a.calc === 'DDMRP' && a.terc) c.terc++; if (a.calc === 'DDMRP' && tercSemLt(a)) c.tsl++; } return c; }, [list]);
+  const cnt = useMemo(() => { const c: Record<string, number> = { DDMRP: 0, MRP: 0, PMP: 0, sem: 0, terc: 0, tsl: 0 }; for (const a of list) { c[a.calc] = (c[a.calc] ?? 0) + 1; if (a.calc === 'DDMRP' && !(a.pu ?? 0)) c.sem++; if (a.calc === 'DDMRP' && ehTerc(a)) c.terc++; if (a.calc === 'DDMRP' && tercSemLt(a)) c.tsl++; } return c; }, [list, rowOf]);
   const us = useMemo(() => [...new Set(ctx.rows.map((r) => r.u).filter(Boolean))].sort().map((x) => [x, x] as [string, string]), [ctx.rows]);
 
   const view = useMemo(() => list.map((a, i) => ({ a, i })).filter(({ a }) => {
@@ -69,8 +75,7 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
       const puVelho = new Map(orig.map((a) => [a.m, a.pu ?? 0]));
       const puNovo = r.custo ? new Map(r.custo) : null;
       const base = r.rows ?? orig;
-      const tercVelho = new Set(orig.filter((a) => a.terc).map((a) => a.m));
-      const rows: AjusteCad[] = base.map((a): AjusteCad => { const pu = puNovo ? puNovo.get(a.m) ?? 0 : puVelho.get(a.m) ?? 0; const { pu: _, terc: _t, ...x } = a; return { ...x, ...(pu > 0 ? { pu } : {}), ...(tercVelho.has(a.m) ? { terc: true } : {}) }; });
+      const rows: AjusteCad[] = base.map((a): AjusteCad => { const pu = puNovo ? puNovo.get(a.m) ?? 0 : puVelho.get(a.m) ?? 0; const { pu: _, terc: _t, ...x } = a; return { ...x, ...(pu > 0 ? { pu } : {}) }; });
       setImp({ rows, aj: !!r.rows, nCusto: puNovo ? rows.filter((a) => (a.pu ?? 0) > 0).length : -1, semCusto: rows.filter((a) => a.calc === 'DDMRP' && !(a.pu ?? 0)).length, nomes: files.map((x) => x.name).join(' e ') });
     }, 'Arquivos lidos. Confira e confirme.');
   };
@@ -78,18 +83,19 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
     const t = s.trim(); const hit = ctx.rows.find((r) => r.m === t || cod(r.m) === t.replace(/^0+(?=\d)/, ''));
     return hit ? hit.m : /^\d+$/.test(t) ? t.padStart(18, '0') : t;
   };
-  /** Importação à parte do tercerizados.xlsx: marca os terceirizados e alerta os DDMRP sem LT terc. */
+  /** Importação à parte do tercerizados.xlsx: guarda a lista; a carga do dia marca o item cujo filho imediato na estrutura está nela (regra V3). */
   const lerT = (f?: File | null) => {
     if (!f) return;
     sv.run(async () => {
-      const r = await ctx.lerTerc(f, orig.map((a) => a.m));
-      const set = new Set(r.terc);
-      const rows = orig.map((a): AjusteCad => { const { terc: _t, ...x } = a; return set.has(a.m) ? { ...x, terc: true } : x; });
-      const antes = new Set(orig.filter((a) => a.terc).map((a) => a.m));
-      setImpT({ rows, lista: r.lista, n: set.size, nDd: rows.filter((a) => a.terc && a.calc === 'DDMRP').length,
-        alerta: rows.filter((a) => a.calc === 'DDMRP' && tercSemLt(a)), novos: [...set].filter((m) => !antes.has(m)).length, saem: [...antes].filter((m) => !set.has(m)).length });
-    }, 'Lista de terceirizados lida. Confira o alerta e confirme.');
+      const codes = await ctx.lerTerc(f);
+      const antes = new Set(tlCodes), novo = new Set(codes);
+      setImpT({ codes, antes: antes.size, novos: codes.filter((c) => !antes.has(c)).length, saem: tlCodes.filter((c) => !novo.has(c)).length });
+    }, 'Lista de terceirizados lida. Confira e confirme.');
   };
+  const salvarT = (codes: string[]) => sv.run(async () => {
+    await ctx.store.saveTerc(codes, ctx.me);
+    const t = await ctx.store.loadTerc(); setTl(t.meta); setTlCodes(t.codes); setImpT(null);
+  }, 'Lista de terceirizados salva. Os itens são marcados na próxima carga do dia, pela estrutura.');
   const jaExiste = !!novo.m.trim() && list.some((a) => a.m === material(novo.m));
   const dlt = (a: AjusteCad) => a.ltFab + a.ltNest + a.ltTerc + a.cicloDdmrp + a.ltPmp;
 
@@ -110,11 +116,10 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
           <label class="btnfile">2. Custo standard (custo.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { ler('custo', (e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
           <label class="btnfile">3. Terceirizados (tercerizados.xlsx)<input type="file" accept=".xlsx,.xls" onChange={(e) => { lerT((e.target as HTMLInputElement).files?.[0]); (e.target as HTMLInputElement).value = ''; }} /></label>
         </div>
-        <span class="note">Cada botão atualiza só a sua parte e mantém o resto: parâmetros substituem a lista de itens e os lead times (custos e terceirizados ficam); custo atualiza o custo standard (Prç.standard ÷ por); terceirizados marcam os itens da lista e alertam os sem LT terc.</span>
+        <span class="note">Cada botão atualiza só a sua parte e mantém o resto: parâmetros substituem a lista de itens e os lead times (custos e terceirizados ficam); custo atualiza o custo standard (Prç.standard ÷ por); terceirizados guardam a lista de códigos{tl ? ` (${nf0.format(tl.n)} códigos, ${fdt(tl.at)})` : ' (ainda não importada)'}: na carga do dia, o item com filho imediato na lista vira terceirizado (regra V3) e entra no alerta se estiver sem LT terc.</span>
         {impT && <div class="impok">
-          <span><b>{nf0.format(impT.n)}</b> itens do cadastro estão na lista de {nf0.format(impT.lista)} terceirizados ({nf0.format(impT.nDd)} DDMRP; {nf0.format(impT.novos)} novos, {nf0.format(impT.saem)} deixam de ser).
-            {impT.alerta.length > 0 && <><br /><b class="atr-t">Alerta: {nf0.format(impT.alerta.length)} itens DDMRP terceirizados estão com LT terc. zerado</b>, então o DLT não inclui o tempo no terceiro: {impT.alerta.slice(0, 8).map((a) => cod(a.m)).join(', ')}{impT.alerta.length > 8 ? '…' : ''}.</>} Confirmar?</span>
-          <button type="button" class="primary" disabled={sv.busy} onClick={() => salvar(impT.rows, impT.alerta.length ? `Terceirizados atualizados. ${impT.alerta.length} com LT terc. zerado: use o filtro "Terceirizados sem LT terc.".` : 'Terceirizados atualizados.')}>Confirmar terceirizados</button>
+          <span>Lista com <b>{nf0.format(impT.codes.length)}</b> códigos terceirizados (antes {nf0.format(impT.antes)}; {nf0.format(impT.novos)} novos, {nf0.format(impT.saem)} saem). Na próxima carga do dia, cada item com algum filho imediato na lista vira terceirizado, e os DDMRP sem LT terc. aparecem no alerta. Confirmar?</span>
+          <button type="button" class="primary" disabled={sv.busy} onClick={() => salvarT(impT.codes)}>Confirmar terceirizados</button>
           <button type="button" onClick={() => setImpT(null)}>Cancelar</button>
         </div>}
         {imp && <div class="impok">
@@ -133,7 +138,7 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
       {carregando ? <p class="empty" role="status">Carregando o cadastro…</p> : <>
         <div class="scroll"><table class="ajt">
           <colgroup><col style={{ width: '16%' }} /><col style={{ width: '8.5%' }} />{NUMK.map(() => <col />)}<col style={{ width: '7%' }} /><col style={{ width: '9.5%' }} /><col style={{ width: '4.5%' }} /><col style={{ width: '8%' }} />{!sv.ro && <col style={{ width: '40px' }} />}</colgroup>
-          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="DLT = LT deste cadastro (fab + nest + terc + ciclo DDMRP + LT PMP) + PEP + TEM do cadastro SAP (da última rodada)">DLT · cad. + SAP</th><th class="n" title="Custo standard por unidade (R$)">Custo std</th><th title="Terceirizado (tercerizados.xlsx)">Terc.</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
+          <thead><tr><th>Item · descrição</th><th>Calcular</th>{NUMK.map(([, l, t]) => <th class="n" title={t}>{l}</th>)}<th class="n" title="DLT = LT deste cadastro (fab + nest + terc + ciclo DDMRP + LT PMP) + PEP + TEM do cadastro SAP (da última rodada)">DLT · cad. + SAP</th><th class="n" title="Custo standard por unidade (R$)">Custo std</th><th title="Terceirizado pela estrutura: algum filho imediato está na lista de terceirizados (última rodada)">Terc.</th><th>Tipo de dia</th>{!sv.ro && <th class="act"><span class="sr">Remover</span></th>}</tr></thead>
           <tbody>
             {slice.length ? slice.map(({ a, i }) => {
               const r = rowOf.get(a.m);
@@ -151,7 +156,7 @@ export function Ajustes({ ctx }: { ctx: Ctx }) {
                   })()}</td>
                   <td class="n">{sv.ro ? ((a.pu ?? 0) > 0 ? brl2.format(a.pu!) : <span class="note">sem custo</span>) : <input class={`qtd ${(a.pu ?? 0) > 0 ? '' : 'semc'}`} inputMode="decimal" aria-label={`Custo standard de ${cod(a.m)}`} placeholder="sem custo" value={(a.pu ?? 0) > 0 ? String(a.pu).replace('.', ',') : ''}
                     onChange={(e) => { const n = num((e.target as HTMLInputElement).value); const { pu: _, ...x } = a; setList(list.map((y, j) => (j === i ? (n > 0 ? { ...x, pu: n } : x) : y))); }} />}</td>
-                  <td class="ctr">{sv.ro ? (a.terc ? 'Sim' : '') : <input type="checkbox" aria-label={`${cod(a.m)} terceirizado`} checked={!!a.terc} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const { terc: _t, ...x } = a; setList(list.map((y, j) => (j === i ? (on ? { ...x, terc: true } : x) : y))); }} />}</td>
+                  <td class="ctr" title={ehTerc(a) ? 'Filho imediato na lista de terceirizados (última rodada)' : undefined}>{ehTerc(a) ? <b class={tercSemLt(a) ? 'atr-t' : ''}>Sim</b> : r ? '' : <span class="note">·</span>}</td>
                   <td>{sv.ro ? (a.tipoDia === 'CORRIDO' ? 'Corridos' : 'Úteis') : <select aria-label={`Tipo de dia de ${cod(a.m)}`} value={a.tipoDia} onChange={(e) => upd(i, { tipoDia: (e.target as HTMLSelectElement).value as any })}>{TIPOS.map(([k, l]) => <option value={k}>{l}</option>)}</select>}</td>
                   {!sv.ro && <td class="act"><button type="button" class="ico no" title="Remover item do cadastro" aria-label={`Remover ${cod(a.m)}`} onClick={() => setList(list.filter((_, j) => j !== i))}>✗</button></td>}
                 </tr>

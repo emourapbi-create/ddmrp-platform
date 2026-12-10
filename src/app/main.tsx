@@ -1,5 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { Inconsistencia } from '../pipeline/regras';
 import { ajToEngine, cargaAprovadas, emptyConfig, limiteDias, kpis, planejadoresDo, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
 import { DbStore, MemoryStore, type Store } from './store';
 import type { Ctx } from './ui/ctx';
@@ -52,6 +53,7 @@ function callWorker(msg: any, transfer: Transferable[] = [], onProgress?: (s: st
 function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash());
   const [store, setStore] = useState<Store | null>(null);
+  const [cargaLog, setCargaLog] = useState<Inconsistencia[]>([]);
   const [connecting, setConnecting] = useState(true);
   const [me, setMe] = useState('local');
   const [canPublish, setCanPublish] = useState(true);
@@ -143,7 +145,9 @@ function App() {
     onStep('Lendo parâmetros dos itens');
     const aj = await store!.loadAjustes();
     if (!aj.rows.length) throw new Error('Sem parâmetros dos itens cadastrados. Importe a base em Governança › Cadastros › Parâmetros dos itens.');
-    const m = await callWorker({ type: 'run', hoje, files: bufs, master, daf: config.daf, adufixa: config.adufixa, calendario: config.calendario, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
+    const tl = await store!.loadTerc();
+    const m = await callWorker({ type: 'run', hoje, files: bufs, master, terc: tl.codes, daf: config.daf, adufixa: config.adufixa, calendario: config.calendario, ajustes: aj.rows.map(ajToEngine), custo: aj.rows.filter((a) => (a.pu ?? 0) > 0).map((a) => [a.m, a.pu]) }, Object.values(bufs), onStep);
+    setCargaLog(m.log ?? []);
     return m.rows as AppRow[];
   };
   const publish = async (hoje: string, r: AppRow[], onStep: (s: string) => void) => {
@@ -205,7 +209,7 @@ function App() {
       const m = await callWorker({ type: 'ajustes', ajustes: fs.ajustes ? await fs.ajustes.arrayBuffer() : undefined, custo: fs.custo ? await fs.custo.arrayBuffer() : undefined, materiais }, [], onStep);
       return { rows: m.rows, custo: m.custo };
     },
-    lerTerc: async (f, materiais) => { const m = await callWorker({ type: 'terc', file: await f.arrayBuffer(), materiais }); return { lista: m.lista, terc: m.terc }; },
+    lerTerc: async (f) => (await callWorker({ type: 'terc', file: await f.arrayBuffer() })).codes as string[],
     lerCalendario: async (f) => (await callWorker({ type: 'calendario', file: await f.arrayBuffer() })).rows,
     lerDaf: async (f) => (await callWorker({ type: 'daf', file: await f.arrayBuffer() })).rows,
     searchUsers: async (q) => {
@@ -250,7 +254,7 @@ function App() {
       )}
       <main class="band">
         {connecting && !store ? <p class="empty">Conectando ao banco da aplicação…</p>
-          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} publish={publish} temPerfis={config.base.length > 0} />
+          : tab === 'carga' ? <Carga shared={!!store?.shared} runs={runs} compute={compute} log={cargaLog} publish={publish} temPerfis={config.base.length > 0} />
           : tab === 'exportacao' ? (sap ? <ExportaSap sap={sap} /> : <p class="empty">Nenhuma rodada publicada ainda. Faça a carga de dados primeiro.</p>)
           : tab === 'cadastros' ? <Cadastros ctx={ctx} />
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />

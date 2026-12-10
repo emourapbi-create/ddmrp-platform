@@ -10,6 +10,7 @@ import {
 } from '../engine';
 import type { OrdensAbertas } from './loaders';
 import { variabilidadeConsumo } from './bigsheet';
+import { dedupCadastro, statusOk, tercPorEstrutura } from './regras';
 
 export interface PilotInputs {
   hoje: Date;
@@ -29,6 +30,8 @@ export interface PilotInputs {
   diasConsumo?: number;
   /** ADU fixa vigente por material (cadastro Ajustes de ADU): substitui o ADU calculado; o DAF continua valendo. */
   aduFixa?: Map<string, number>;
+  /** Lista de terceirizados (tercerizados.xlsx): marca o item cujo filho imediato na estrutura está na lista. */
+  terceirizados?: Set<string>;
 }
 
 export interface PilotRow extends BufferResult {
@@ -56,13 +59,18 @@ export interface PilotRow extends BufferResult {
   varOrigem: 'consumo' | 'carteira';
   /** ADU calculado pela carteira (sem DAF) e ADU fixa usada no lugar dele (null se não houver). */
   aduCalc: number; aduFixa: number | null;
+  /** Terceirizado pela estrutura (filho imediato na lista); null sem lista. */
+  terc: boolean | null;
   /** Média e desvio diários do consumo real na janela (null sem arquivo de consumo). */
   consumo: { media: number; desvio: number } | null;
   erro?: string;
 }
 
 export function runPilot(inp: PilotInputs): PilotRow[] {
-  const itens = buildItemMaster(inp.cadastro, inp.ajustes);
+  // V3: cadastro sem duplicados (maior validade) e só materiais com status válido.
+  const cadastro = dedupCadastro(inp.cadastro).rows.filter((c) => statusOk(c.status));
+  const itens = buildItemMaster(cadastro, inp.ajustes);
+  const tercSet = inp.terceirizados ? tercPorEstrutura(inp.estrutura, inp.terceirizados) : null;
   const baseList = inp.master?.base?.length ? inp.master.base : inp.grupos;
   const grupos = new Map(baseList.map((g) => [`${g.unidade}|${g.tipoMaterial}`, g]));
   const planners = new Map<string, MatrixProfile>((inp.master?.matriz ?? []).map((p) => [matrixKey(p.unidade, p.tipoMaterial, p.planejador), p]));
@@ -107,7 +115,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
       ordens: inp.ordens ? (inp.ordens.get(it.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
       nipsLista: (nipsLista.get(it.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
       atrasos: { nip: 0, op: null as number | null, oc: null as number | null },
-      varOrigem: 'carteira' as 'consumo' | 'carteira', aduCalc: a0.adu, aduFixa: fixa ?? null, consumo: null as { media: number; desvio: number } | null };
+      varOrigem: 'carteira' as 'consumo' | 'carteira', aduCalc: a0.adu, aduFixa: fixa ?? null, terc: tercSet ? tercSet.has(it.material) : null, consumo: null as { media: number; desvio: number } | null };
     const ol = base.ordens?.lista ?? [];
     base.atrasos = {
       nip: base.nipsLista.reduce((s, x) => s + (atrasada(x.d) ? x.q : 0), 0),
@@ -117,6 +125,7 @@ export function runPilot(inp: PilotInputs): PilotRow[] {
     const vc = inp.consumo ? variabilidadeConsumo(inp.consumo.get(it.material), diasCons) : null;
     const varOrigem: 'consumo' | 'carteira' = vc && vc.cv != null ? 'consumo' : 'carteira';
     base.varOrigem = varOrigem; base.consumo = vc && { media: vc.media, desvio: vc.desvio };
+    if (!(dltDias > 0)) { out.push({ ...base, erro: 'DLT zero: item sem lead time (fica fora do cálculo)' } as PilotRow); continue; }
     if (!g) { out.push({ ...base, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,

@@ -41,9 +41,13 @@ self.onmessage = async (ev: MessageEvent) => {
         if (f.ops) P.parseOps(f.ops, ordens);
         if (f.ocs) P.parseOcs(f.ocs, ordens);
       }
-      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens, consumo,
+      const terceirizados = msg.terc?.length ? new Set<string>(msg.terc) : undefined;
+      const rows = P.runPilot({ hoje, cadastro, ajustes, grupos, daf, bloqueados, estrutura, carteira, estoque, kanban, nips, master, custo, ordens, consumo, terceirizados,
         aduFixa: (() => { const mf = new Map<string, number>(); for (const x of (msg.adufixa ?? []) as Array<{ m: string; a: number; ini: string; fim: string }>) if (x.ini <= msg.hoje && msg.hoje <= x.fim && x.a >= 0) mf.set(x.m, x.a); return mf; })() });
-      post({ type: 'done', rows: rows.map(toAppRow) });
+      const dd = P.dedupCadastro(cadastro);
+      const log = P.inconsistencias(cadastro, ajustes, carteira, estrutura, dd.duplicados);
+      for (const r of rows) if (r.erro && /perfil/i.test(r.erro)) log.push({ tipo: 'semPerfil', material: r.material, detalhe: `${r.item.unidade} / ${r.item.tipoMaterial}` });
+      post({ type: 'done', rows: rows.map(toAppRow), log });
     } else if (msg.type === 'ajustes') {
       // Importação do cadastro de parâmetros dos itens: ajustes.xlsx e/ou custo.xlsx (só o custo dos itens do cadastro).
       const step = (t: string) => post({ type: 'progress', text: t });
@@ -64,10 +68,9 @@ self.onmessage = async (ev: MessageEvent) => {
       }
       post({ type: 'done', rows, custo });
     } else if (msg.type === 'terc') {
-      // tercerizados.xlsx: Material com SuE 30 (subcontratação). Marca o item do cadastro cujo código está na lista.
-      const lista = new Set(P.readSheet(msg.file).map((r: any) => String(r.Material ?? '').trim()).filter(Boolean));
-      const mats: string[] = msg.materiais ?? [];
-      post({ type: 'done', lista: lista.size, terc: mats.filter((m) => lista.has(m)) });
+      // tercerizados.xlsx: Material com SuE 30 (subcontratação). A marcação do item pai (filho imediato na lista) é feita na carga do dia, com a estrutura.
+      const lista = [...new Set(P.readSheet(msg.file).map((r: any) => String(r.Material ?? '').trim()).filter(Boolean))];
+      post({ type: 'done', codes: lista });
     } else if (msg.type === 'calendario') {
       post({ type: 'done', rows: [...P.parseCalendario(msg.file)].sort().map((d) => ({ d })) });
     } else if (msg.type === 'daf') {

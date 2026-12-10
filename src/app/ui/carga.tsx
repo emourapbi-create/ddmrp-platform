@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { kpis, type AppRow, type RunMeta } from '../model';
-import { ZL, ZONES, fd, nf0, today } from './parts';
+import { ZL, ZONES, cod, fd, nf0, today } from './parts';
+import { TIPOS_INC, type Inconsistencia } from '../../pipeline/regras';
 
 export const NEED: Array<[string, string]> = [
   ['cadastro', 'cadastro.xlsx'], ['demanda', 'demanda.xlsx'], ['estrutura', 'estrutura.xlsx'], ['estoque', 'estoque.xlsx'],
@@ -12,8 +13,8 @@ export const OPT: Array<[string, string]> = [['ops', 'ops.xlsx'], ['ocs', 'ocs.x
 /** Tela de carga do dia: lê a pasta, calcula no navegador e publica para a equipe. */
 export interface SapResumo { run: string; aprovadas: number; ajustadas: number; pendentes: number; recusadas: number; exportar: () => Promise<void>; aviso?: string }
 
-export function Carga({ shared, runs, compute, publish, temPerfis }: {
-  shared: boolean; runs: RunMeta[]; temPerfis: boolean;
+export function Carga({ shared, runs, compute, publish, temPerfis, log = [] }: {
+  shared: boolean; runs: RunMeta[]; temPerfis: boolean; log?: Inconsistencia[];
   compute: (hoje: string, files: Record<string, File>, onStep: (s: string) => void) => Promise<AppRow[]>;
   publish: (hoje: string, rows: AppRow[], onStep: (s: string) => void) => Promise<void>;
 }) {
@@ -96,6 +97,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
             <li>Ordens sugeridas <b>{nf0.format(k.ordens)}</b></li>
           </ul>
         )}
+        {rows && <Inconsist log={log} />}
       </div>
       <div class="card">
         <label class="l">Arquivos da pasta do dia</label>
@@ -106,7 +108,7 @@ export function Carga({ shared, runs, compute, publish, temPerfis }: {
         <p class="note">Os arquivos são lidos só neste navegador. {shared ? 'Ao publicar, vão para o banco da aplicação apenas os resultados por item (buffer, posição, sugestão e demanda do horizonte), não os relatórios.' : 'Sem banco compartilhado nesta visualização: o resultado fica só nesta aba.'}</p>
         <p class="note">Perfis de buffer e parâmetros alterados dos itens vêm dos Cadastros da aplicação.</p>
         {!temPerfis && <p class="warn">Os perfis de buffer ainda não estão cadastrados: o cálculo não roda sem eles.</p>}
-        <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Variabilidade pelo consumo real dos últimos 90 dias (desvio ÷ média; sem consumo no período, usa a carteira). Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP.</p>
+        <p class="note">Regras do piloto: ADU pela carteira mais a explosão da estrutura, na janela e no tipo de dia de cada item. Variabilidade pelo consumo real dos últimos 90 dias (desvio ÷ média; sem consumo no período, usa a carteira). Fluxo líquido igual a estoque (livre mais qualidade, menos kanban Lift) mais NIPs. Sem picos, sem reservas, sem itens PMP. Só materiais com status 02, 03, 06, 07, 08, 10 ou 23; cadastro duplicado fica com a linha de maior validade; terceirizado = filho imediato na lista de terceirizados.</p>
       </div>
     </section>
     </>
@@ -134,5 +136,27 @@ export function ExportaSap({ sap }: { sap: SapResumo | null }) {
         <span class="note" role="status">{msg || sap.aviso || (!n ? 'Nenhuma ordem aprovada ainda nesta rodada.' : '')}</span>
       </div>
     </section>
+  );
+}
+
+/** Log de inconsistências da carga (regras V3): o que ficou fora do cálculo e o que merece conferência. */
+function Inconsist({ log }: { log: Inconsistencia[] }) {
+  const [open, setOpen] = useState('');
+  const by = new Map<string, Inconsistencia[]>();
+  for (const x of log) (by.get(x.tipo) ?? by.set(x.tipo, []).get(x.tipo)!).push(x);
+  if (!log.length) return <p class="note">Nenhuma inconsistência na carga.</p>;
+  return (
+    <div class="incs">
+      <h4>Inconsistências da carga</h4>
+      <ul>
+        {Object.keys(TIPOS_INC).filter((k) => by.has(k)).map((k) => {
+          const l = by.get(k)!; const on = open === k;
+          return <li>
+            <button type="button" class="link" aria-expanded={on} onClick={() => setOpen(on ? '' : k)}><b>{nf0.format(l.length)}</b> {TIPOS_INC[k]}</button>
+            {on && <p class="note incl">{l.slice(0, 300).map((x) => `${cod(x.material)}${x.detalhe ? ` (${x.detalhe})` : ''}`).join(', ')}{l.length > 300 ? ` e mais ${nf0.format(l.length - 300)}` : ''}.</p>}
+          </li>;
+        })}
+      </ul>
+    </div>
   );
 }
