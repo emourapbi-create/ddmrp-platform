@@ -1,3 +1,4 @@
+import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
 import { alertaEstoque, type Alerta, type AppRow } from '../model';
 import type { Ctx } from './ctx';
@@ -95,7 +96,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
       <div class="kpis">
         {kpi('itens', 'Itens', () => { setZ(''); setSit('todos'); reset(); }, !z && sit === 'todos')}
         {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); setSit('todos'); reset(); }, z === zz && sit === 'todos', zz))}
-        {kpi('pendente', 'Disparos pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
+        {kpi('pendente', 'Pendentes', () => { setSit('pendente'); reset(); }, sit === 'pendente')}
         {kpi('aprovada', 'Aprovadas', () => { setSit('decididas'); reset(); }, sit === 'decididas')}
         {kpi('ajustada', 'Ajustadas', () => { setSit('decididas'); reset(); }, false)}
         {kpi('recusada', 'Recusadas', () => { setSit('recusada'); reset(); }, sit === 'recusada')}
@@ -126,7 +127,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         <thead><tr>
           {ctx.canDecide && <th class="ck"><input type="checkbox" aria-label="Selecionar pendentes da página" checked={!!pendSlice.length && pendSlice.every((r) => sel.has(r.m))}
             onChange={(e) => { const on = (e.target as HTMLInputElement).checked; const s = new Set(sel); for (const r of pendSlice) on ? s.add(r.m) : s.delete(r.m); setSel(s); }} /></th>}
-          {th('m', 'Item')}{th('camada', 'Camada · % buffer')}<th>Buffer</th>{th('fl', 'Fluxo líquido', true)}{th('tog', 'TOG', true)}{th('sug', 'Disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
+          {th('m', 'Item')}{th('u', 'Unidade')}{th('pl', 'Planej.')}{th('t', 'Desacoplamento')}{th('camada', 'Camada · % buffer')}<th>Buffer</th>{th('fl', 'Fluxo líquido', true)}{th('tog', 'TOG', true)}{th('sug', 'Disparo', true)}{th('otog', 'Excesso (OTOG)', true)}<th class="act"><span class="sr">Ação</span></th>
         </tr></thead>
         <tbody>
           {slice.length ? slice.map((r) => {
@@ -136,9 +137,10 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 {ctx.canDecide && <td class="ck">{s === 'pendente' && <input type="checkbox" aria-label={`Selecionar ${cod(r.m)}`} checked={sel.has(r.m)}
                   onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
                 <td class="it">
-                  <div class="it2" title={r.d}><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> {r.d}</div>
-                  <div class="it1"><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}<span class="note">{r.u}{r.pl && ` · ${r.pl}`}</span></div>
+                  <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</div>
+                  <div class="it2" title={r.d}>{r.d}</div>
                 </td>
+                <td>{r.u}</td><td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
                 <td><BufferBar r={r} /></td>
                 <td class="n">{r.tog > 0 ? <><b>{nf0.format(r.fl)}</b><div class="note">{nf0.format(r.est)} est. + {nf0.format(r.ab)} NIP</div></> : ''}</td>
@@ -150,7 +152,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                   : <button type="button" class="sm" onClick={() => ctx.open(r.m)}>Abrir</button>}</td>
               </tr>
             );
-          }) : <tr><td colSpan={9} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
+          }) : <tr><td colSpan={12} class="empty">{sit === 'pendente' && counts.ordens ? 'Nenhuma ordem pendente com esses filtros. Bom trabalho.' : 'Nenhum item com esses filtros.'}</td></tr>}
         </tbody>
       </table></div>
       <div class="pager"><Pager page={pg} pages={pages} total={view.length} setPage={setPage} /></div>
