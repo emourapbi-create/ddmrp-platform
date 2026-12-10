@@ -10,10 +10,11 @@
  *  dec/{dia}/items/{material} Decision
  *  cfg/perfis | cfg/matriz | cfg/grupos   { rows: [...] }  cadastros (só editores gravam)
  *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
+ *  hist/{dia}                 Snapshot: fotografia agregada da rodada (visão histórica)
  */
 const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
-import { chunkRows, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta } from './model';
+import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot } from './model';
 
 export interface Store {
   readonly shared: boolean;
@@ -32,6 +33,8 @@ export interface Store {
   watchItems(cb: (m: Map<string, ItemEdit>) => void, err?: (msg: string) => void): () => void;
   setItem(e: ItemEdit): Promise<void>;
   clearItem(material: string): Promise<void>;
+  /** Fotografias diárias, da mais antiga para a mais recente. */
+  listHist(): Promise<Snapshot[]>;
 }
 
 /* ---------------- banco do artefato ---------------- */
@@ -78,6 +81,7 @@ export class DbStore implements Store {
       const old = await this.db.doc(`runs/${meta.id}`).get();
       const oldN = old.exists ? (old.data() as RunMeta).chunks : 0;
       for (let i = chunks.length; i < oldN; i++) await retry<any>(() => this.db.doc(`runs/${meta.id}/chunks/${i}`).delete());
+      await retry<any>(() => this.db.doc(`hist/${meta.id}`).set(snapshot(meta.id, rows)));
       await retry<any>(() => this.db.doc(`runs/${meta.id}`).set({ ...meta, chunks: chunks.length }));
       onProgress?.(chunks.length + 1, chunks.length + 1);
     } catch (e) { throw new Error(msg(e)); }
@@ -88,6 +92,7 @@ export class DbStore implements Store {
       const m = await this.db.doc(`runs/${id}`).get();
       const n = m.exists ? (m.data() as RunMeta).chunks : 0;
       await retry<any>(() => this.db.doc(`runs/${id}`).delete());
+      await retry<any>(() => this.db.doc(`hist/${id}`).delete()).catch(() => {});
       for (let i = 0; i < n; i++) await retry<any>(() => this.db.doc(`runs/${id}/chunks/${i}`).delete());
       const decs = await this.db.collection(`dec/${id}/items`).get();
       for (const d of decs.docs) await retry<any>(() => this.db.doc(`dec/${id}/items/${d.id}`).delete());
@@ -140,6 +145,11 @@ export class DbStore implements Store {
   async clearItem(m: string) {
     try { await retry(() => this.db.doc(`itens/${docId(m)}`).delete()); } catch (x) { throw new Error(msg(x)); }
   }
+
+  async listHist() {
+    const s = await retry<any>(() => this.db.collection('hist').get());
+    return (s.docs.map((d: any) => d.data()) as Snapshot[]).filter((x) => x?.id).sort((a, b) => a.id.localeCompare(b.id));
+  }
 }
 
 /* ---------------- só nesta aba ---------------- */
@@ -155,8 +165,10 @@ export class MemoryStore implements Store {
     return [...this.runs.values()].map((r) => r.meta).sort((a, b) => b.hoje.localeCompare(a.hoje)).slice(0, limit);
   }
   async loadRun(id: string) { return this.runs.get(id)?.rows ?? []; }
-  async publishRun(meta: RunMeta, rows: AppRow[]) { this.runs.set(meta.id, { meta: { ...meta, chunks: 1 }, rows }); }
-  async deleteRun(id: string) { this.runs.delete(id); this.dec.delete(id); this.emit(id); }
+  async publishRun(meta: RunMeta, rows: AppRow[]) { this.runs.set(meta.id, { meta: { ...meta, chunks: 1 }, rows }); this.hist.set(meta.id, snapshot(meta.id, rows)); }
+  async deleteRun(id: string) { this.runs.delete(id); this.dec.delete(id); this.hist.delete(id); this.emit(id); }
+  private hist = new Map<string, Snapshot>(((globalThis as any).__DDMRP_HIST__ ?? []).map((h: Snapshot) => [h.id, h]));
+  async listHist() { return [...this.hist.values()].sort((a, b) => a.id.localeCompare(b.id)); }
   watchDecisions(runId: string, cb: (d: Map<string, Decision>) => void) {
     let s = this.subs.get(runId);
     if (!s) this.subs.set(runId, (s = new Set()));

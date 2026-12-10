@@ -196,3 +196,65 @@ export function agrupaValor(rows: AppRow[], keys: (r: AppRow) => string[]): Map<
   }
   return out;
 }
+
+/* ---------------- status e fotografia diária para análises ---------------- */
+
+/** Status do buffer de planejamento (pelo fluxo líquido). */
+export const ST_PLAN = ['RUPTURA', 'RISCO', 'BAIXO', 'NORMAL', 'EXCESSO', 'SEM BUFFER'] as const;
+/** Status do buffer de execução (pelo estoque físico). */
+export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA', 'NORMAL', 'EXCESSO', 'SEM BUFFER'] as const;
+
+export function statusPlan(r: AppRow): number {
+  if (r.err || !(r.tog > 0)) return 5;
+  if (r.fl <= 0) return 0;
+  if (r.fl <= r.tor) return 1;
+  if (r.fl <= r.toy) return 2;
+  if (r.fl <= r.tog) return 3;
+  return 4;
+}
+/** Execução: faixa ideal de estoque físico = vermelho até vermelho + verde. */
+export function statusExec(r: AppRow): number {
+  if (r.err || !(r.tog > 0)) return 5;
+  if (r.est <= 0) return 0;
+  if (r.est <= r.tor / 2) return 1;
+  if (r.est <= r.tor) return 2;
+  if (r.est <= r.tor + (r.tog - r.toy)) return 3;
+  return 4;
+}
+
+/** Estoque atual frente à faixa ideal (vermelho .. vermelho + verde), em valor. */
+export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g ? 'acima' : 'ok');
+
+/** Agregado de um conjunto: valores e contagens de status. */
+export interface Agg { v: Valor; sp: number[]; se: number[] }
+export const aggZero = (): Agg => ({ v: valorZero(), sp: [0, 0, 0, 0, 0, 0], se: [0, 0, 0, 0, 0, 0] });
+export function somaAgg(a: Agg, b: Agg): Agg {
+  return { v: somaValor(a.v, b.v), sp: a.sp.map((x, i) => x + b.sp[i]), se: a.se.map((x, i) => x + b.se[i]) };
+}
+export function aggItem(r: AppRow): Agg {
+  const a = aggZero(); a.v = valorItem(r); a.sp[statusPlan(r)]++; a.se[statusExec(r)]++; return a;
+}
+export function agrupa(rows: AppRow[], keys: (r: AppRow) => string[]): Map<string, Agg> {
+  const out = new Map<string, Agg>();
+  for (const r of rows) {
+    const a = aggItem(r);
+    for (const k of keys(r)) out.set(k, somaAgg(out.get(k) ?? aggZero(), a));
+  }
+  return out;
+}
+
+/** Fotografia de uma rodada por unidade × tipo × planejador, guardada para a visão histórica. */
+export interface SnapRow { u: string; t: string; pl: string; a: Agg }
+export interface Snapshot { id: string; rows: SnapRow[] }
+export function snapshot(id: string, rows: AppRow[]): Snapshot {
+  const m = agrupa(rows, (r) => [`${r.u}\u0001${r.t}\u0001${r.pl}`]);
+  const rd = (x: number) => Math.round(x * 100) / 100;
+  return {
+    id,
+    rows: [...m].map(([k, a]) => {
+      const [u, t, pl] = k.split('\u0001');
+      const v = Object.fromEntries(Object.entries(a.v).map(([kk, x]) => [kk, rd(x)])) as unknown as Valor;
+      return { u, t, pl, a: { v, sp: a.sp, se: a.se } };
+    }),
+  };
+}
