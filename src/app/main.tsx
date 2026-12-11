@@ -15,17 +15,19 @@ import { Daf } from './ui/daf';
 import { Execucao } from './ui/execucao';
 import { Processo, type Motor } from './ui/processo';
 import { Pendencias } from './ui/pendencias';
+import { Assistente } from './ui/assistente';
 import { ajDaVersao } from './proc';
 import { setPreset } from './ui/parts';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'pendencias' | 'daf' | 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
+type Tab = 'assistente' | 'pendencias' | 'daf' | 'disparos' | 'planejamento' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
 /** Processos (botões principais) e suas telas, na ordem do fluxo. A primeira tela listada em `inicio` abre ao clicar no processo. */
 const PROC: Array<{ id: string; nome: string; inicio: Tab; telas: Array<[Tab, string]> }> = [
   { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Processo e carga'], ['pendencias', 'Pendências'], ['daf', 'Ajustes de ADU'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
   { id: 'exec', nome: 'Execução', inicio: 'execucao', telas: [['execucao', 'Execução']] },
   { id: 'ana', nome: 'Análise', inicio: 'analises', telas: [['analises', 'Análise']] },
+  { id: 'chat', nome: 'Assistente', inicio: 'assistente', telas: [['assistente', 'Assistente']] },
   { id: 'gov', nome: 'Governança', inicio: 'cadastros', telas: [['cadastros', 'Cadastros'], ['historico', 'Histórico']] },
 ];
 const TABS: Array<[Tab, string]> = PROC.flatMap((p) => p.telas);
@@ -276,7 +278,7 @@ function App() {
           : (
             <>
               {cur && runs[0] && cur.id !== runs[0].id && <p class="warn">Você está vendo a rodada de {fd(cur.hoje)}, não a mais recente ({fd(runs[0].hoje)}).</p>}
-              {tab === 'execucao' ? <Execucao ctx={ctx} /> : tab === 'analises' ? <Analises ctx={ctx} exportar={exportar} /> : tab === 'aderencia' ? <Aderencia ctx={ctx} exportar={exportar} /> : tab === 'disparos' ? <Disparos ctx={ctx} /> : tab === 'daf' ? <Daf ctx={ctx} /> : <Planejamento ctx={ctx} />}
+              {tab === 'assistente' ? <Assistente ctx={ctx} /> : tab === 'execucao' ? <Execucao ctx={ctx} /> : tab === 'analises' ? <Analises ctx={ctx} exportar={exportar} /> : tab === 'aderencia' ? <Aderencia ctx={ctx} exportar={exportar} /> : tab === 'disparos' ? <Disparos ctx={ctx} /> : tab === 'daf' ? <Daf ctx={ctx} /> : <Planejamento ctx={ctx} />}
             </>
           )}
       </main>
