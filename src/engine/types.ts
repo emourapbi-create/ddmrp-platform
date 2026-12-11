@@ -26,6 +26,8 @@ export interface ItemInput {
   mediaCarteira: number; mediaConsumo: number;
   desvCarteira: number; desvConsumo: number;
   daf: number;            // fator de ajuste de demanda (1 = sem ajuste)
+  /** Taxa de variabilidade já calculada (ex.: CV do consumo real de 90 dias); ausente = desvio ÷ ADU da carteira. */
+  taxaVar?: number;
   // Posição
   estoque: number;
   ordensAbertas: number;  // NIPs + OPs + OCs em aberto

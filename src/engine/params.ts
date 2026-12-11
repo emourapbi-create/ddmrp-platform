@@ -9,7 +9,7 @@ export interface ItemDemandParams {
 }
 
 /** Linha de daf.xlsx: fator por item com período de vigência. */
-export interface DafRow { material: string; inicio: Date; fim: Date; fator: number }
+export interface DafRow { material: string; inicio: Date; fim: Date; fator: number; unidade?: string; obs?: string }
 
 export const DIAS_DEMANDA_PADRAO = 30;
 
