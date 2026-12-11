@@ -23,7 +23,7 @@ type SK = 'm' | 'u' | 'pl' | 't' | 'st' | 'est' | 'medio' | 'dif' | 'valor' | 'a
 type X = { r: AppRow; e: ReturnType<typeof execucao> };
 const val = (x: X, k: SK): number | string =>
   k === 'm' || k === 'u' || k === 'pl' || k === 't' ? x.r[k]
-    : k === 'st' ? ORD.indexOf(x.e.st) * 1e6 + (Number.isFinite(x.e.pct) ? x.e.pct : 0)
+    : k === 'st' ? (x.e.st === 'sem' ? 9 : ORD.indexOf(x.e.st)) * 1e6 + (Number.isFinite(x.e.pct) ? x.e.pct : 0)
       : k === 'est' ? x.r.est : k === 'medio' ? x.e.b.medio : k === 'dif' ? x.e.dif : k === 'ab' ? x.r.ab : x.e.valorAbs;
 
 type Vista = 'falta' | 'banda';
@@ -50,14 +50,16 @@ function Banda({ ctx }: { ctx: Ctx }) {
   const [sortK, setSortK] = useState<SK>('valor');
   const [sortD, setSortD] = useState(-1);
 
-  const all = useMemo(() => ctx.rows.filter((r) => !r.err && r.tog > 0 && f.match(r)).map((r) => ({ r, e: execucao(r) })),
+  const all = useMemo(() => ctx.rows.filter((r) => f.match(r)).map((r) => ({ r, e: execucao(r) })),
     [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const k = useMemo(() => {
-    const o = Object.fromEntries(ORD.map((s) => [s, { n: 0, v: 0 }])) as Record<StExec, { n: number; v: number }>;
+    const o = Object.fromEntries([...ORD, 'sem'].map((s) => [s, { n: 0, v: 0 }])) as Record<StExec, { n: number; v: number }>;
     let est = 0, medio = 0, falta = 0, sobra = 0;
     for (const { r, e } of all) {
       const p = r.pu > 0 ? r.pu : 0;
-      o[e.st].n++; o[e.st].v += e.valor;
+      o[e.st].n++;
+      if (e.st === 'sem') { o.sem.v += Math.max(0, r.est) * p; continue; }
+      o[e.st].v += e.valor;
       est += r.est * p; medio += e.b.medio * p;
       if (e.valor < 0) falta -= e.valor; else sobra += e.valor;
     }
@@ -82,7 +84,7 @@ function Banda({ ctx }: { ctx: Ctx }) {
     return (
       <button type="button" class={`kpi ${cls} ${on ? 'sel' : ''}`} aria-pressed={on} onClick={() => pick(ss)}>
         <b>{nf0.format(n)}</b><span>{label}</span>
-        <small>{ss[0] === 'ok' ? 'dentro da banda' : `${v < 0 ? 'falta' : 'sobra'} ${brlC.format(Math.abs(v))} vs. médio`}{ss[0] === 'ruptura' && k.o.ruptura.n ? ` · ${nf0.format(k.o.ruptura.n)} sem estoque` : ''}</small>
+        <small>{ss[0] === 'sem' ? `estoque ${brlC.format(v)}` : ss[0] === 'ok' ? 'dentro da banda' : `${v < 0 ? 'falta' : 'sobra'} ${brlC.format(Math.abs(v))} vs. médio`}{ss[0] === 'ruptura' && k.o.ruptura.n ? ` · ${nf0.format(k.o.ruptura.n)} sem estoque` : ''}</small>
       </button>
     );
   };
@@ -90,12 +92,13 @@ function Banda({ ctx }: { ctx: Ctx }) {
   return (
     <section>
       <p class="lead">O estoque físico deve navegar entre o estoque mínimo (TOR) e o máximo permitido (TOR + metade do verde). Abaixo da metade do vermelho é crítico; até o TOG é alerta; acima é excesso. A diferença compara o estoque com o estoque médio de orientação (TOR + verde/2), valorizada pelo custo.</p>
-      <div class="kpis k6 exk">
+      <div class="kpis k7 exk">
         {card(['ruptura', 'critico'], 'kr', 'Crítico')}
         {card(['alertaInf'], 'ky', 'Alerta inferior')}
         {card(['ok'], 'kg', 'OK')}
         {card(['alertaSup'], 'ky2', 'Alerta superior')}
         {card(['excesso'], 'kb', 'Excesso')}
+        {card(['sem'], 'ks', 'Sem buffer')}
         <div class="kpi kidx" title={`Estoque ${brl.format(k.est)} · estoque médio ${brl.format(k.medio)} · abaixo do médio ${brl.format(k.falta)} · acima do médio ${brl.format(k.sobra)}`}>
           <b>{k.medio > 0 ? pctE(k.est / k.medio) : '·'}</b><span>Estoque ÷ médio</span>
           <small>{brlC.format(k.est)} de {brlC.format(k.medio)} · {sg(k.est - k.medio)}{brlC.format(k.est - k.medio)}</small>
@@ -106,7 +109,7 @@ function Banda({ ctx }: { ctx: Ctx }) {
         {f.plOpts.length > 0 && <Multi id="epl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); setPage(0); }} options={f.plOpts} all="Todos" />}
         <Multi id="eu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); setPage(0); }} options={uniq(ctx.rows, 'u')} all="Todas" />
         <Multi id="et" label="Desacoplamento" value={f.t} onChange={(v) => { f.setT(v); setPage(0); }} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
-        <Multi id="es" label="Status do estoque" value={st} onChange={(v) => { setSt(v); setPage(0); }} options={ORD.map((s) => [s, EL[s]])} all="Todos" />
+        <Multi id="es" label="Status do estoque" value={st} onChange={(v) => { setSt(v); setPage(0); }} options={[...ORD, 'sem' as StExec].map((s) => [s, EL[s]])} all="Todos" />
       </div>
       <div class="toolbar"><span class="note">Clique no título de uma coluna para ordenar. Padrão: valor da diferença para o estoque médio, do maior para o menor.</span></div>
       <div class="scroll"><table class="plan fixo">
@@ -168,7 +171,7 @@ const faltaQ = (x: X) => Math.max(0, x.e.b.min - x.r.est);
 const faltaV = (x: X) => faltaQ(x) * (x.r.pu > 0 ? x.r.pu : 0);
 const fval = (x: X, k: FK): number | string =>
   k === 'm' || k === 'u' || k === 'pl' ? x.r[k]
-    : k === 'st' ? ORD.indexOf(x.e.st) * 1e6 + (Number.isFinite(x.e.pct) ? x.e.pct : 0)
+    : k === 'st' ? (x.e.st === 'sem' ? 9 : ORD.indexOf(x.e.st)) * 1e6 + (Number.isFinite(x.e.pct) ? x.e.pct : 0)
       : k === 'est' ? x.r.est : k === 'falta' ? faltaV(x) || faltaQ(x) * 1e-6 : k === 'ab' ? x.r.ab : k === 'na' ? x.r.na ?? 0 : ordAtr(x.r) * 1e6 + ordTot(x.r);
 
 /** Itens em ruptura ou críticos, com NIPs e ordens abertas e o que está em atraso de entrega. */

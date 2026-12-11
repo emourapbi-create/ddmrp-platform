@@ -67,7 +67,10 @@ export const fdt = (iso: string) => {
 /** Código para exibir: sem os zeros à esquerda do SAP (o banco e a carga guardam o código completo). */
 export const cod = (m: string) => m.replace(/^0+(?=\d)/, '');
 export const ZONES: Zona[] = ['VERMELHO', 'AMARELO', 'VERDE', 'EXCESSO'];
-export const ZL: Record<string, string> = { VERMELHO: 'Vermelho', AMARELO: 'Amarelo', VERDE: 'Verde', EXCESSO: 'Excesso' };
+export const ZL: Record<string, string> = { VERMELHO: 'Vermelho', AMARELO: 'Amarelo', VERDE: 'Verde', EXCESSO: 'Excesso', SEM: 'Sem buffer' };
+/** Status de buffer usado nos filtros: as quatro zonas mais "Sem buffer" (TOG zero ou item com erro). */
+export const ZONAS_F = [...ZONES, 'SEM'] as const;
+export const zonaF = (r: { z: string; tog: number; err?: string }): string => (r.err || !(r.tog > 0) || !r.z ? 'SEM' : r.z);
 export const SL: Record<Status | 'pendente', string> = { pendente: 'Pendente', aprovada: 'Aprovada', ajustada: 'Ajustada', recusada: 'Recusada' };
 
 export const today = () => {

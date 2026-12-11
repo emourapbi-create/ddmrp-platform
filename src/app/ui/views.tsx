@@ -4,7 +4,7 @@ import { atrasoDisparo, diasCobertura, disparoDecidido, type AppRow } from '../m
 import type { Ctx } from './ctx';
 import { Mais, OrdensItem } from './ordens';
 import {
-  BufferBar, Pager, cod, SL, Multi, has, sel as selOf, NONE, ZL, ZONES, fd, nf, nf0, pct, remember, uniq, initial, takePreset,
+  BufferBar, Pager, cod, SL, Multi, has, sel as selOf, NONE, ZL, ZONES, ZONAS_F, zonaF, fd, nf, nf0, pct, remember, uniq, initial, takePreset,
 } from './parts';
 
 const PS = 100;
@@ -44,13 +44,13 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
 
   const base = useMemo(() => ctx.rows.filter(f.match), [ctx.rows, f.q, f.u, f.t, f.pl, ctx.meus]);
   const counts = useMemo(() => {
-    const c = { itens: base.length, VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0 } as Record<string, number>;
-    for (const r of base) if (r.z) c[r.z]++;
+    const c = { itens: base.length, VERMELHO: 0, AMARELO: 0, VERDE: 0, EXCESSO: 0, SEM: 0 } as Record<string, number>;
+    for (const r of base) c[zonaF(r)]++;
     return c;
   }, [base]);
 
   const view = useMemo(() => {
-    const v = base.filter((r) => has(z, r.z) && (!sit || (sit !== NONE && selOf(sit).some((x) => (x === 'ordens' ? r.sug > 0 : x === 'otog' ? otog(r) > 0 : r.sug <= 0)))));
+    const v = base.filter((r) => has(z, zonaF(r)) && (!sit || (sit !== NONE && selOf(sit).some((x) => (x === 'ordens' ? r.sug > 0 : x === 'otog' ? otog(r) > 0 : r.sug <= 0)))));
     const val = (r: AppRow): number | string => {
       switch (sortK) {
         case 'vTor': return vq(r.tor, r); case 'vToy': return vq(r.toy, r); case 'vTog': return vq(r.tog, r);
@@ -104,9 +104,9 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
 
   return (
     <section>
-      <div class="kpis k5">
+      <div class="kpis k6">
         {kpi('itens', 'Itens', () => { setZ(''); reset(); }, !z)}
-        {ZONES.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); reset(); }, z === zz, zz))}
+        {ZONAS_F.map((zz) => kpi(zz, ZL[zz], () => { setZ(z === zz ? '' : zz); reset(); }, z === zz, zz))}
       </div>
       <div class="vals" role="group" aria-label="Valores da seleção a custo">
         <div class="vg">
@@ -139,7 +139,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
         {f.plOpts.length > 0 && <Multi id="ppl" label="Planejador" value={f.pl} onChange={(v) => { f.setPl(v); reset(); }} options={f.plOpts} all="Todos" />}
         <Multi id="pu" label="Unidade" value={f.u} onChange={(v) => { f.setU(v); reset(); }} options={uniq(ctx.rows, 'u')} all="Todas" />
         <Multi id="pt" label="Desacoplamento" value={f.t} onChange={(v) => { f.setT(v); reset(); }} options={uniq(ctx.rows, 't')} all="Todos" />
-        <Multi id="pz" label="Zona" value={z} onChange={(v) => { setZ(v); reset(); }} options={ZONES.map((x) => [x, ZL[x]])} all="Todas" />
+        <Multi id="pz" label="Zona" value={z} onChange={(v) => { setZ(v); reset(); }} options={ZONAS_F.map((x) => [x, ZL[x]])} all="Todas" />
         <Multi id="ps" label="Situação" value={sit} onChange={(v) => { setSit(v); reset(); }} options={PSITS} all="Todos os itens" />
       </div>
       {ctx.notice && <p class="note">{ctx.notice}</p>}
