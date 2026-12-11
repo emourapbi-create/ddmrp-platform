@@ -4,7 +4,7 @@ import { atrasoDisparo, diasCobertura, disparoDecidido, type AppRow } from '../m
 import type { Ctx } from './ctx';
 import { Mais, OrdensItem } from './ordens';
 import {
-  BufferBar, Pager, cod, SL, Multi, has, sel as selOf, NONE, ZL, ZONES, ZONAS_F, zonaF, fd, nf, nf0, pct, remember, uniq, initial, takePreset,
+  BufferBar, Pager, cod, SL, Multi, has, sel as selOf, NONE, ZL, ZONES, nf3, ZONAS_F, zonaF, fd, nf, nf0, pct, remember, uniq, initial, takePreset,
 } from './parts';
 
 const PS = 100;
@@ -167,7 +167,9 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
                 </td>
                 <td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
                 <td>{r.err ? <span class="note">{r.err}</span> : <Camada r={r} />}</td>
-                <td><BufferBar r={r} />{r.tog > 0 && <><div class="note num">TOG {nc(r.tog)}</div><div class="note num">ADU {nc(r.adu, 1)}</div></>}</td>
+                <td><BufferBar r={r} />{r.tog > 0 && <><div class="note num">TOG {nc(r.tog)}</div>{r.daf !== 1
+                  ? <div class="note num aduDaf" title={`DAF ${nf3.format(r.daf)}: sem DAF seria ${nc(r.adu / (r.daf || 1), 1)}`}>ADU <b>{nc(r.adu, 1)}</b> <small>DAF {nf3.format(r.daf)}</small></div>
+                  : <div class="note num">ADU {nc(r.adu, 1)}</div>}</>}</td>
                 <td class="n">{r.tog > 0 ? (p ? <div class="cams">
                   <div><i class="z-VERMELHO" />TOR <b title={brl0.format(r.tor * r.pu)}>{brlC.format(r.tor * r.pu)}</b></div>
                   <div><i class="z-AMARELO" />TOY <b title={brl0.format(r.toy * r.pu)}>{brlC.format(r.toy * r.pu)}</b></div>
