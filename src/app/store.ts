@@ -20,7 +20,7 @@
  */
 const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario', 'adufixa'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
-import { toHist, type HistRow } from './hist';
+import { HIST_V, toHist, type HistRow } from './hist';
 import type { Pend, ProcMeta, Res, VerMeta, VerParams } from './proc';
 import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot, ajPack, ajUnpack, type AjusteCad, type AjustesMeta } from './model';
 
@@ -327,13 +327,13 @@ export class DbStore implements Store {
     const oldN = old.exists ? (old.data()?.chunks ?? 0) : 0;
     for (let i = 0; i < ch.length; i++) await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/${i}`).set({ rows: ch[i].map((r) => JSON.stringify(r)) }));
     for (let i = ch.length; i < oldN; i++) await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/${i}`).delete()).catch(() => {});
-    await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/meta`).set({ chunks: ch.length, at: meta.createdAt, n: rows.length }));
+    await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/meta`).set({ chunks: ch.length, at: meta.createdAt, n: rows.length, v: HIST_V }));
   }
 
   async loadHistDia(meta: RunMeta, gravar: boolean, onProgress?: (d: number, t: number) => void): Promise<HistRow[]> {
     const m = await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/meta`).get()).catch(() => null);
     const hm = m?.exists ? m.data() : null;
-    if (hm && hm.at === meta.createdAt && hm.chunks > 0) {
+    if (hm && hm.at === meta.createdAt && hm.v === HIST_V && hm.chunks > 0) {
       const parts = await Promise.all(Array.from({ length: hm.chunks }, (_, i) => retry<any>(() => this.db.doc(`hist/${meta.id}/itens/${i}`).get())));
       if (parts.every((p: any) => p.exists)) return parts.flatMap((p: any) => (p.data()?.rows ?? []).map((x: string) => JSON.parse(x) as HistRow));
     }
