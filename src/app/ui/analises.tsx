@@ -6,6 +6,7 @@ import {
 import type { Ctx } from './ctx';
 import { Detalhe } from './detalhe';
 import { Resumo } from './resumo';
+import { Dashboard } from './dashboard';
 import { Multi, Select, fd, has, joinSel, nf, nf0, remember, remembered, sel, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
 
@@ -23,14 +24,14 @@ const NOME_PLAN = ['Ruptura', 'Risco', 'Baixo', 'Normal', 'Excesso', 'Sem buffer
 const NOME_EXEC = ['Ruptura', 'Crítico', 'Alerta inferior', 'OK', 'Alerta superior', 'Excesso', 'Sem buffer'];
 void ST_PLAN; void ST_EXEC;
 
-type Sub = 'resumo' | 'unidades' | 'gerencial' | 'historico' | 'detalhe';
-const SUBS: Array<[Sub, string]> = [['resumo', 'Resumo'], ['unidades', 'Visão por níveis'], ['gerencial', 'Visão gerencial'], ['historico', 'Histórico'], ['detalhe', 'Tabela detalhada']];
+type Sub = 'dash' | 'resumo' | 'unidades' | 'gerencial' | 'historico' | 'detalhe';
+const SUBS: Array<[Sub, string]> = [['dash', 'Dashboard'], ['resumo', 'Resumo'], ['unidades', 'Visão por níveis'], ['gerencial', 'Visão gerencial'], ['historico', 'Histórico'], ['detalhe', 'Tabela detalhada']];
 type Dim = 'unidade' | 'tipo' | 'planejador' | 'grupo';
 const DIMS: Array<[Dim, string]> = [['unidade', 'Unidade'], ['tipo', 'Ponto de desacoplamento'], ['planejador', 'Planejador'], ['grupo', 'Grupo de planejamento']];
 
 /** Análise de impacto: buffers e estoque em valor e em dias, item a item, somados nos níveis. */
 export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string, rows: Record<string, unknown>[]) => Promise<void> }) {
-  const [sub, setSub] = useState<Sub>((remembered('a.sub2') as Sub) || 'resumo');
+  const [sub, setSub] = useState<Sub>((remembered('a.sub2') as Sub) || 'dash');
   const [t, setT] = useState(remembered('a.t'));
   const [u, setU] = useState(remembered('a.u'));
   const [pl, setPl] = useState(remembered('a.pl'));
@@ -74,7 +75,8 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
         {SUBS.map(([k, l]) => <button type="button" class={sub === k ? 'on' : ''} aria-pressed={sub === k} onClick={() => { setSub(k); remember('a.sub2', k); }}>{l}</button>)}
       </nav>
       {semCusto && <p class="warn">Esta rodada foi calculada sem o custo.xlsx, então os valores estão zerados. Inclua o arquivo na carga do dia e recalcule.</p>}
-      {sub === 'resumo' ? <Resumo ctx={ctx} base={base} escopo={{ u, t, pl: pl || (plsGrupo ? joinSel([...plsGrupo]) : '') }} />
+      {sub === 'dash' ? <Dashboard ctx={ctx} passa={passa} />
+        : sub === 'resumo' ? <Resumo ctx={ctx} base={base} escopo={{ u, t, pl: pl || (plsGrupo ? joinSel([...plsGrupo]) : '') }} />
         : sub === 'unidades' ? <Niveis ctx={ctx} base={base} gruposDo={gruposDo} />
         : sub === 'gerencial' ? <Gerencial base={base} tipos={t ? tipos.filter((x) => has(t, x)) : tipos} />
         : sub === 'historico' ? <Historico ctx={ctx} passa={passa} />

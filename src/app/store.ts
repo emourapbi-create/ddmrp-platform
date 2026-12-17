@@ -11,6 +11,7 @@
  *  cfg/perfis | cfg/matriz | cfg/grupos | cfg/limites | cfg/daf   { rows: [...] }  cadastros (só editores gravam)
  *  itens/{material}           ItemEdit: parâmetros alterados do item (colaboradores gravam)
  *  hist/{dia}                 Snapshot: fotografia agregada da rodada (visão histórica)
+ *  hist/{dia}/itens/meta      { chunks, at }; hist/{dia}/itens/{n} { rows: HistRow[] }: linhas compactas para o Dashboard
  *  proc/{dia}                 ProcMeta: processo de planejamento (versões no próprio resumo)
  *  proc/{dia}/base/{n}        { rows }: base do dia compactada (packBase)
  *  proc/{dia}/aj/{n}          { rows }: retrato do cadastro de parâmetros na carga (ajPack)
@@ -19,6 +20,7 @@
  */
 const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario', 'adufixa'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
+import { toHist, type HistRow } from './hist';
 import type { Pend, ProcMeta, Res, VerMeta, VerParams } from './proc';
 import { chunkRows, snapshot, docId, emptyConfig, type AppRow, type Config, type Decision, type ItemEdit, type RunMeta, type Snapshot, ajPack, ajUnpack, type AjusteCad, type AjustesMeta } from './model';
 
@@ -41,6 +43,8 @@ export interface Store {
   clearItem(material: string): Promise<void>;
   /** Fotografias diárias, da mais antiga para a mais recente. */
   listHist(): Promise<Snapshot[]>;
+  /** Linhas compactas de uma rodada para os gráficos; sem a cópia guardada, reconstrói da rodada (e grava, se puder). */
+  loadHistDia(meta: RunMeta, gravar: boolean, onProgress?: (d: number, t: number) => void): Promise<HistRow[]>;
   /** Cadastro de parâmetros dos itens (antigo ajustes.xlsx), em blocos em cfg/aj-N; resumo em cfg/ajustes. */
   loadAjustes(): Promise<{ meta: AjustesMeta | null; rows: AjusteCad[] }>;
   saveAjustes(rows: AjusteCad[], by: string, onProgress?: (d: number, t: number) => void): Promise<void>;
@@ -118,6 +122,7 @@ export class DbStore implements Store {
       const oldN = old.exists ? (old.data() as RunMeta).chunks : 0;
       for (let i = chunks.length; i < oldN; i++) await retry<any>(() => this.db.doc(`runs/${meta.id}/chunks/${i}`).delete());
       await retry<any>(() => this.db.doc(`hist/${meta.id}`).set(snapshot(meta.id, rows)));
+      await this.saveHistDia(meta, rows.map(toHist)).catch(() => {});
       await retry<any>(() => this.db.doc(`runs/${meta.id}`).set({ ...meta, chunks: chunks.length }));
       onProgress?.(chunks.length + 1, chunks.length + 1);
     } catch (e) { throw new Error(msg(e)); }
@@ -315,6 +320,27 @@ export class DbStore implements Store {
     const s = await retry<any>(() => this.db.collection('hist').get());
     return (s.docs.map((d: any) => d.data()) as Snapshot[]).filter((x) => x?.id).sort((a, b) => a.id.localeCompare(b.id));
   }
+
+  private async saveHistDia(meta: RunMeta, rows: HistRow[]) {
+    const ch = chunkArr(rows);
+    const old = await this.db.doc(`hist/${meta.id}/itens/meta`).get();
+    const oldN = old.exists ? (old.data()?.chunks ?? 0) : 0;
+    for (let i = 0; i < ch.length; i++) await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/${i}`).set({ rows: ch[i].map((r) => JSON.stringify(r)) }));
+    for (let i = ch.length; i < oldN; i++) await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/${i}`).delete()).catch(() => {});
+    await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/meta`).set({ chunks: ch.length, at: meta.createdAt, n: rows.length }));
+  }
+
+  async loadHistDia(meta: RunMeta, gravar: boolean, onProgress?: (d: number, t: number) => void): Promise<HistRow[]> {
+    const m = await retry<any>(() => this.db.doc(`hist/${meta.id}/itens/meta`).get()).catch(() => null);
+    const hm = m?.exists ? m.data() : null;
+    if (hm && hm.at === meta.createdAt && hm.chunks > 0) {
+      const parts = await Promise.all(Array.from({ length: hm.chunks }, (_, i) => retry<any>(() => this.db.doc(`hist/${meta.id}/itens/${i}`).get())));
+      if (parts.every((p: any) => p.exists)) return parts.flatMap((p: any) => (p.data()?.rows ?? []).map((x: string) => JSON.parse(x) as HistRow));
+    }
+    const rows = (await this.loadRun(meta.id, onProgress)).map(toHist);
+    if (gravar) await this.saveHistDia(meta, rows).catch(() => {});
+    return rows;
+  }
 }
 
 /* ---------------- só nesta aba ---------------- */
@@ -330,10 +356,20 @@ export class MemoryStore implements Store {
     return [...this.runs.values()].map((r) => r.meta).sort((a, b) => b.hoje.localeCompare(a.hoje)).slice(0, limit);
   }
   async loadRun(id: string) { return this.runs.get(id)?.rows ?? []; }
-  async publishRun(meta: RunMeta, rows: AppRow[]) { this.runs.set(meta.id, { meta: { ...meta, chunks: 1 }, rows }); this.hist.set(meta.id, snapshot(meta.id, rows)); }
+  async publishRun(meta: RunMeta, rows: AppRow[]) {
+    this.runs.set(meta.id, { meta: { ...meta, chunks: 1 }, rows }); this.hist.set(meta.id, snapshot(meta.id, rows));
+    // Testes locais: window.__DDMRP_ECO__ = n cria n − 1 rodadas anteriores com variações, para os gráficos históricos.
+    const eco = Number((globalThis as any).__DDMRP_ECO__ ?? 0);
+    for (let k = 1; k < eco; k++) {
+      const d = new Date(meta.hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - k); const id = d.toISOString().slice(0, 10);
+      const f = 1 + 0.06 * Math.sin(k * 1.7), g = 1 + 0.15 * Math.cos(k * 0.9);
+      this.runs.set(id, { meta: { ...meta, id, hoje: id, chunks: 1 }, rows: rows.map((r) => ({ ...r, tor: r.tor * f, toy: r.toy * f, tog: r.tog * f, est: r.est * g, fl: r.est * g + r.ab })) });
+    }
+  }
   async deleteRun(id: string) { this.runs.delete(id); this.dec.delete(id); this.hist.delete(id); this.emit(id); }
   private hist = new Map<string, Snapshot>(((globalThis as any).__DDMRP_HIST__ ?? []).map((h: Snapshot) => [h.id, h]));
   async listHist() { return [...this.hist.values()].sort((a, b) => a.id.localeCompare(b.id)); }
+  async loadHistDia(meta: RunMeta) { return (this.runs.get(meta.id)?.rows ?? []).map(toHist); }
   watchDecisions(runId: string, cb: (d: Map<string, Decision>) => void) {
     let s = this.subs.get(runId);
     if (!s) this.subs.set(runId, (s = new Set()));
