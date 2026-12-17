@@ -232,6 +232,8 @@ function App() {
     open: setOpenM,
     nav: (t, p) => { setPreset(p); go(t); window.scrollTo(0, 0); },
   };
+  /** Lista de materiais para o autocompletar das buscas (script à parte no app.html). */
+  (window as any).__ddmrpMats = rows;
   const openRow = useMemo(() => rows.find((r) => r.m === openM), [rows, openM]);
   const cur = runs.find((r) => r.id === runId);
   const procAtual = PROC.find((p) => p.telas.some(([t]) => t === tab)) ?? PROC[0];
