@@ -15,9 +15,9 @@ const pctE = (x: number) => (Number.isFinite(x) ? `${nf0.format(x * 100)}%` : '�
 const sg = (x: number) => (x > 0 ? '+' : '');
 
 export const EL: Record<StExec, string> = {
-  ruptura: 'Sem estoque', critico: 'Crítico', alertaInf: 'Alerta inferior', ok: 'OK', alertaSup: 'Alerta superior', excesso: 'Excesso', sem: 'Sem buffer',
+  ruptura: 'Sem estoque', critico: 'Crítico', alertaInf: 'Alerta inferior', ok: 'OK', excesso: 'Excesso', sem: 'Sem buffer',
 };
-const ORD: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso'];
+const ORD: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'excesso'];
 
 type SK = 'm' | 'u' | 'pl' | 't' | 'st' | 'est' | 'medio' | 'dif' | 'valor' | 'ab';
 type X = { r: AppRow; e: ReturnType<typeof execucao> };
@@ -42,7 +42,7 @@ export function Execucao({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/** Banda: estoque físico frente à banda esperada (mínimo = TOR, máximo = TOR + verde/2). */
+/** Banda: estoque físico frente à banda esperada (mínimo = TOR, máximo = TOR + verde). */
 function Banda({ ctx }: { ctx: Ctx }) {
   const f = useFilters('e.', ctx);
   const [st, setSt] = useState(() => takePreset('e.st') ?? '');
@@ -91,12 +91,11 @@ function Banda({ ctx }: { ctx: Ctx }) {
 
   return (
     <section>
-      <p class="lead">O estoque físico deve navegar entre o estoque mínimo (TOR) e o máximo permitido (TOR + metade do verde). Abaixo da metade do vermelho é crítico; até o TOG é alerta; acima é excesso. A diferença compara o estoque com o estoque médio de orientação (TOR + verde/2), valorizada pelo custo.</p>
-      <div class="kpis k7 exk">
+      <p class="lead">O estoque físico deve navegar entre o estoque mínimo (TOR) e o máximo (TOR + verde). Abaixo da metade do vermelho é crítico; daí até o mínimo é alerta; acima do máximo é excesso. O traço na régua marca o estoque médio esperado (TOR + verde/2), e a diferença compara o estoque com ele, valorizada pelo custo.</p>
+      <div class="kpis k6 exk">
         {card(['ruptura', 'critico'], 'kr', 'Crítico')}
         {card(['alertaInf'], 'ky', 'Alerta inferior')}
         {card(['ok'], 'kg', 'OK')}
-        {card(['alertaSup'], 'ky2', 'Alerta superior')}
         {card(['excesso'], 'kb', 'Excesso')}
         {card(['sem'], 'ks', 'Sem buffer')}
         <div class="kpi kidx" title={`Estoque ${brl.format(k.est)} · estoque médio ${brl.format(k.medio)} · abaixo do médio ${brl.format(k.falta)} · acima do médio ${brl.format(k.sobra)}`}>
@@ -143,18 +142,18 @@ function Banda({ ctx }: { ctx: Ctx }) {
   );
 }
 
-/** Régua da execução: crítico, alerta inferior, banda esperada, alerta superior; a marca é o estoque físico. */
+/** Régua da execução: crítico, alerta inferior, banda esperada; o traço fino é o estoque médio e a marca, o estoque físico. */
 export function BandaBar({ r }: { r: AppRow }) {
   const b = bandaExec(r);
   if (!(b.tog > 0)) return <span class="note">sem buffer</span>;
   const max = Math.min(Math.max(b.tog, r.est) * 1.05, b.tog * 1.5);
   const p = (v: number) => Math.max(0, (v / max) * 100);
   return (
-    <div class="bar exb" title={`Estoque ${nf.format(r.est)} · mínimo ${nf.format(b.min)} · máximo ${nf.format(b.max)} · TOG ${nf.format(b.tog)}`}>
+    <div class="bar exb" title={`Estoque ${nf.format(r.est)} · mínimo ${nf.format(b.min)} · médio ${nf.format(b.medio)} · máximo ${nf.format(b.max)}`}>
       <i class="r" style={{ width: `${p(b.crit)}%` }} />
       <i class="y" style={{ width: `${p(b.min - b.crit)}%` }} />
       <i class="g" style={{ width: `${p(b.max - b.min)}%` }} />
-      <i class="y2" style={{ width: `${p(b.tog - b.max)}%` }} />
+      <u style={{ left: `${p(b.medio)}%` }} />
       {r.est > b.tog && <i class="x" style={{ width: `${Math.max(0, p(Math.min(r.est, max)) - p(b.tog))}%` }} />}
       <b class={r.est > max ? 'over' : ''} style={{ left: `calc(${Math.min(100, p(Math.max(r.est, 0)))}% - 1px)` }} />
     </div>

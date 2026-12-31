@@ -243,8 +243,11 @@ export function agrupaValor(rows: AppRow[], keys: (r: AppRow) => string[]): Map<
 
 /** Status do buffer de planejamento (pelo fluxo líquido). */
 export const ST_PLAN = ['RUPTURA', 'RISCO', 'BAIXO', 'NORMAL', 'EXCESSO', 'SEM BUFFER'] as const;
-/** Status do buffer de execução (pelo estoque físico). */
-export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA INF', 'OK', 'ALERTA SUP', 'EXCESSO', 'SEM BUFFER'] as const;
+/**
+ * Status do buffer de execução (pelo estoque físico). A posição 4 era o alerta superior, extinto em 31/12/2026
+ * (a faixa OK vai até R + G); fica reservada porque as fotografias do histórico guardam as contagens por posição.
+ */
+export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA INF', 'OK', '', 'EXCESSO', 'SEM BUFFER'] as const;
 
 export function statusPlan(r: AppRow): number {
   if (r.err || !(r.tog > 0)) return 5;
@@ -261,22 +264,21 @@ export function statusExec(r: AppRow): number {
   if (r.est <= b.crit) return 1;
   if (r.est <= b.min) return 2;
   if (r.est <= b.max) return 3;
-  if (r.est <= b.tog) return 4;
   return 5;
 }
 
 /**
  * Banda de estoque da execução, a partir das camadas do planejamento (R = vermelho, G = verde):
- * crítico até R/2, alerta inferior até R (estoque mínimo), faixa ok até R + G/2 (estoque máximo permitido),
- * alerta superior até R + G (TOG da execução), excesso acima. Estoque médio de orientação = R + G/2.
+ * crítico até R/2, alerta inferior até R (estoque mínimo), faixa OK até R + G (estoque máximo), excesso acima.
+ * O estoque médio esperado, R + G/2, é o centro da faixa e serve de orientação (parecer DD-v01-01).
  */
 export interface BandaExec { crit: number; min: number; max: number; tog: number; medio: number }
 export function bandaExec(r: { tor: number; toy: number; tog: number }): BandaExec {
   const R = Math.max(0, r.tor), G = Math.max(0, r.tog - r.toy);
-  return { crit: R / 2, min: R, max: R + G / 2, tog: R + G, medio: R + G / 2 };
+  return { crit: R / 2, min: R, max: R + G, tog: R + G, medio: R + G / 2 };
 }
-export type StExec = 'ruptura' | 'critico' | 'alertaInf' | 'ok' | 'alertaSup' | 'excesso' | 'sem';
-export const ST_EXEC_KEY: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso', 'sem'];
+export type StExec = 'ruptura' | 'critico' | 'alertaInf' | 'ok' | 'excesso' | 'sem';
+export const ST_EXEC_KEY: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'ok', 'excesso', 'sem'];
 /** Execução do item: status, % do TOG de execução, diferença para o estoque médio (qtd e R$). */
 export function execucao(r: AppRow) {
   const b = bandaExec(r);
@@ -286,8 +288,8 @@ export function execucao(r: AppRow) {
   return { b, st, pct: b.tog > 0 ? r.est / b.tog : NaN, dif, valor: dif * pu, valorAbs: Math.abs(dif) * pu, dias: r.adu > 0 ? dif / r.adu : null };
 }
 
-/** Estoque atual frente à faixa de execução (R .. R + G/2), em valor. */
-export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g / 2 ? 'acima' : 'ok');
+/** Estoque atual frente à faixa de execução (R .. R + G), em valor. */
+export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g ? 'acima' : 'ok');
 
 /** Agregado de um conjunto: valores e contagens de status. */
 export interface Agg { v: Valor; sp: number[]; se: number[] }
@@ -295,6 +297,8 @@ export const aggZero = (): Agg => ({ v: valorZero(), sp: [0, 0, 0, 0, 0, 0], se:
 export function somaAgg(a: Agg, b: Agg): Agg {
   return { v: somaValor(a.v, b.v), sp: a.sp.map((x, i) => x + b.sp[i]), se: a.se.map((x, i) => x + (b.se[i] ?? 0)) };
 }
+/** Fotografias antigas separavam o alerta superior (R + G/2 a R + G), que hoje é OK: junta para a série ficar comparável. */
+export const seAtual = (se: number[]): number[] => se.map((x, i) => (i === 3 ? x + (se[4] ?? 0) : i === 4 ? 0 : x));
 export function aggItem(r: AppRow): Agg {
   const a = aggZero(); a.v = valorItem(r); a.sp[statusPlan(r)]++; a.se[statusExec(r)]++; return a;
 }

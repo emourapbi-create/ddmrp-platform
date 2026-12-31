@@ -146,7 +146,7 @@ const filtrosSchema = {
     planejador: { type: 'array', items: { type: 'string' }, description: 'Código do planejador MRP do SAP, ex. 505' },
     familia: { type: 'array', items: { type: 'string' } },
     zona: { type: 'array', items: { type: 'string', enum: ['VERMELHO', 'AMARELO', 'VERDE', 'EXCESSO', 'SEM BUFFER'] }, description: 'Zona do planejamento (fluxo líquido no buffer)' },
-    execucao: { type: 'array', items: { type: 'string', enum: ['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso', 'sem'] }, description: 'Status do estoque físico na banda de execução' },
+    execucao: { type: 'array', items: { type: 'string', enum: ['ruptura', 'critico', 'alertaInf', 'ok', 'excesso', 'sem'] }, description: 'Status do estoque físico na banda de execução' },
     aderencia: { type: 'array', items: { type: 'string', enum: ['abrir', 'ok', 'corte', 'sem'] }, description: 'abrir = ordens abertas a menos que o planejado; corte = ordens a mais' },
     com_disparo: { type: 'boolean' }, com_daf: { type: 'boolean' }, com_adu_fixa: { type: 'boolean' }, terceirizado: { type: 'boolean' },
     sem_custo: { type: 'boolean' }, nip_atrasada: { type: 'boolean' }, ordem_atrasada: { type: 'boolean', description: 'OP ou OC com entrega antes da data da rodada' },

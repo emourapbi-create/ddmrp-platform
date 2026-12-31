@@ -112,16 +112,26 @@ describe('índice de aderência', () => {
   });
 });
 
-import { bandaExec, execucao, statusExec } from '../src/app/model';
+import { bandaExec, execucao, faixaEstoque, seAtual, statusExec } from '../src/app/model';
 describe('execução: banda de estoque', () => {
-  // R = 100, G = 200 → crítico 50, mínimo 100, máximo 200, TOG 300, médio 200
+  // R = 100, G = 200 → crítico 50, mínimo 100, máximo 300, médio 200
   const r = (est: number) => row({ tor: 100, toy: 300, tog: 500, est, adu: 10, pu: 2 });
   it('monta a banda a partir das camadas do planejamento', () => {
-    expect(bandaExec({ tor: 100, toy: 300, tog: 500 })).toEqual({ crit: 50, min: 100, max: 200, tog: 300, medio: 200 });
+    expect(bandaExec({ tor: 100, toy: 300, tog: 500 })).toEqual({ crit: 50, min: 100, max: 300, tog: 300, medio: 200 });
   });
   it('classifica o estoque', () => {
-    expect([0, 40, 80, 150, 250, 400].map((e) => execucao(r(e)).st)).toEqual(['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso']);
-    expect(statusExec(r(150))).toBe(3);
+    expect([0, 40, 80, 150, 250, 300, 301].map((e) => execucao(r(e)).st)).toEqual(['ruptura', 'critico', 'alertaInf', 'ok', 'ok', 'ok', 'excesso']);
+    expect(statusExec(r(150))).toBe(3); expect(statusExec(r(301))).toBe(5);
+  });
+  it('exemplo da tese: 120 a 220 peças, média 170', () => {
+    expect(bandaExec({ tor: 120, toy: 300, tog: 400 })).toMatchObject({ min: 120, max: 220, medio: 170 });
+  });
+  it('faixa em valor usa o verde inteiro', () => {
+    const v = (est: number) => valorItem(r(est));
+    expect([199, 200, 600, 602].map((x) => faixaEstoque(v(x / 2)))).toEqual(['abaixo', 'ok', 'ok', 'acima']);
+  });
+  it('histórico antigo: alerta superior passa a contar como OK', () => {
+    expect(seAtual([1, 2, 3, 4, 5, 6, 7])).toEqual([1, 2, 3, 9, 0, 6, 7]);
   });
   it('% sobre o novo TOG e diferença para o médio em valor', () => {
     const e = execucao(r(260));
