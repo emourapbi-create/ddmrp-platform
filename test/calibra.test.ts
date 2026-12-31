@@ -82,7 +82,7 @@ describe('verificação a cada carga', () => {
   });
   it('a base guarda o consumo diário e o cálculo tira dele a necessidade; base antiga segue sem ela', () => {
     const hoje = new Date('2026-12-17T00:00:00Z'), dia = (n: number) => new Date(+hoje - n * 86_400_000).toISOString().slice(0, 10);
-    const cons = new Map([['M', new Map(Array.from({ length: 60 }, (_, i) => [dia(2 * i + 1), i % 5 ? 10 : 60] as [string, number]))]]);
+    const cons = new Map([['M', new Map(Array.from({ length: 60 }, (_, i) => [dia(2 * i + 1), i % 13 > 1 ? 5 : 150] as [string, number]))]]);
     const cad: any = { material: 'M', descricao: 'x', unidade: 'A', familia: '', tmat: 'ZHAL', tipSupr: 'E', umb: 'PC', tem: 0, pep: 0, moq: 0, loteMultiplo: 0, planejador: '505', status: '03', validade: '' };
     const aj: any = { calcular: 'DDMRP', material: 'M', tipoMaterial: 'MANUFATURADO', ltFab: 10, ltNest: 0, ltTerc: 0, cicloDdmrp: 0, ltPmp: 0, cicloDesejado: 5, diasDemanda: 30, tipoDia: 'CORRIDO' };
     const b = prepareBase({ hoje, cadastro: [cad], ajustes: [aj], estrutura: [], carteira: [{ material: 'M', data: new Date('2026-12-20T00:00:00Z'), qtd: 300 }] as any, estoque: [], kanban: new Map() as any, nips: [], consumo: cons, consumoDesde: dia(120) });
