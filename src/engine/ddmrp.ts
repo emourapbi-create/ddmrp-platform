@@ -28,7 +28,7 @@ export function calcBuffer(i: ItemInput, g: GroupProfile): BufferResult {
   const dlt = calcDlt(i);
   const { adu, desv } = calcAdu(i);
   const aduAj = adu * i.daf;
-  const taxa = adu > 0 ? desv / adu : 0;
+  const taxa = i.taxaVar ?? (adu > 0 ? desv / adu : 0);
   const v = classifyVariability(taxa, aduAj, g);
   const l = classifyLeadTime(dlt, g);
 

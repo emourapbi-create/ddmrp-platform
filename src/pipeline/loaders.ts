@@ -14,6 +14,8 @@ export function readSheet(data: ArrayBuffer | Uint8Array, sheet?: string): Row[]
 }
 const num = (v: any) => (v == null || v === '' ? 0 : Number(v));
 const str = (v: any) => (v == null ? '' : String(v).trim());
+/** Data do Excel (lida com cellDates) como AAAA-MM-DD; vazio se não houver. */
+const dk = (v: any) => (v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : '');
 const date = (v: any) => (v instanceof Date ? new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate())) : null);
 
 /** Confere se as colunas esperadas existem, para falhar com mensagem clara se o layout do SAP mudar. */
@@ -26,11 +28,22 @@ function requireCols(rows: Row[], file: string, cols: string[]) {
 export function parseCadastro(d: ArrayBuffer | Uint8Array): CadastroRow[] {
   const rows = readSheet(d);
   requireCols(rows, 'cadastro', ['Material', 'TMat', 'TipSupr.', 'TEM', 'PEP', 'TamMínLote', 'ValArredond.', 'Denominação']);
+  const plan = planejadorCol(rows[0]);
   return rows.map((r) => ({
+    planejador: plan ? str(r[plan]) : '',
     material: str(r.Material), descricao: str(r['Texto breve de material']), unidade: str(r['Denominação']),
     familia: str(r['Família']), tmat: str(r.TMat), tipSupr: str(r['TipSupr.']), umb: str(r.UMB),
     tem: num(r.TEM), pep: num(r.PEP), moq: num(r['TamMínLote']), loteMultiplo: num(r['ValArredond.']),
+    ...(r.SM != null && str(r.SM) !== '' ? { status: str(r.SM).padStart(2, '0') } : {}),
+    ...(r['Válido até'] != null ? { validade: dk(r['Válido até']) || str(r['Válido até']).slice(0, 10) } : {}),
   }));
+}
+
+/** Coluna do planejador MRP no cadastro do SAP (o nome varia conforme o layout da transação). */
+export function planejadorCol(row: Row): string | undefined {
+  const keys = Object.keys(row);
+  return keys.find((k) => /planejador\s*mrp|planej\.?\s*mrp|plnj\.?\s*mrp|^pl\.?\s*mrp$|^mrp\s*controller$|^dispo$/i.test(k.trim()))
+    ?? keys.find((k) => /planejador/i.test(k));
 }
 
 export function parseAjustes(d: ArrayBuffer | Uint8Array): AjusteRow[] {
@@ -55,7 +68,7 @@ export function parseGrupos(d: ArrayBuffer | Uint8Array): GroupProfile[] {
 export function parseDaf(d: ArrayBuffer | Uint8Array): DafRow[] {
   return readSheet(d).flatMap((r) => {
     const inicio = date(r['DT.INÍCIO']), fim = date(r['DT.FIM']);
-    return inicio && fim ? [{ material: str(r['CÓDIGO']), inicio, fim, fator: num(r['%']) }] : [];
+    return inicio && fim ? [{ material: str(r['CÓDIGO']), inicio, fim, fator: num(r['%']), unidade: str(r.Unidade ?? ''), obs: str(r['descrição'] ?? '') }] : [];
   });
 }
 
@@ -94,5 +107,70 @@ export function parseKanban(d: ArrayBuffer | Uint8Array): Map<string, number> {
 export function parseNips(d: ArrayBuffer | Uint8Array): NipRow[] {
   const rows = readSheet(d);
   requireCols(rows, 'nips', ['Material', 'Qtd.plan.']);
-  return rows.map((r) => ({ material: str(r.Material), qtd: num(r['Qtd.plan.']) }));
+  return rows.map((r) => ({ material: str(r.Material), qtd: num(r['Qtd.plan.']), nip: str(r['PlanoNeces.']), data: dk(r['Rem/FimBas']) }));
+}
+
+/**
+ * Custo unitário por material (custo.XLSX do SAP). "Preço Unitário" já vem por unidade de medida básica
+ * (preço médio móvel ou standard, conforme o controle de preços, dividido pela unidade de preço "por").
+ * Quando o material aparece mais de uma vez, fica o maior preço (caso raro: 5 em 341 mil em 09/12/2026).
+ */
+export function parseCusto(d: ArrayBuffer | Uint8Array): Map<string, number> {
+  // Arquivo grande (≈340 mil linhas): lê enxuto, em listas, só as colunas usadas.
+  // Custo da análise = custo standard ("Prç.standard" ÷ "por", por UMB) — decisão do Eduardo (10/12).
+  // Sem standard (0 ou vazio), usa o "Preço Unitário" do relatório.
+  const wb = XLSX.read(d, { dense: true, cellText: false, cellNF: false, cellStyles: false, cellHTML: false });
+  const rows = XLSX.utils.sheet_to_json<any[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+  const h = (rows[0] ?? []).map((x) => str(x));
+  const im = h.indexOf('Material'), is = h.indexOf('Prç.standard'), ipor = h.indexOf('por'), ip = h.indexOf('Preço Unitário');
+  if (im < 0 || (is < 0 && ip < 0)) throw new Error('custo: colunas não encontradas: Material, Prç.standard');
+  const out = new Map<string, number>();
+  for (let i = 1; i < rows.length; i++) {
+    const m = str(rows[i][im]);
+    const por = ipor >= 0 ? num(rows[i][ipor]) : 1;
+    const std = is >= 0 ? num(rows[i][is]) / (por > 0 ? por : 1) : 0;
+    const p = std > 0 ? std : ip >= 0 ? num(rows[i][ip]) : 0;
+    if (m && Number.isFinite(p) && p > (out.get(m) ?? -1)) out.set(m, p);
+  }
+  return out;
+}
+
+/** Saldo em aberto de ordens por material: OPs (separando as ordens DDMRP, tipos ZDD*) e OCs. */
+export interface OrdensAbertas { op: number; opDD: number; oc: number; lista: OrdemAberta[] }
+/** Uma ordem em aberto: OP (número, conclusão base, tipo) ou OC (pedido/item, remessa, fornecedor). */
+export interface OrdemAberta { k: 'OP' | 'OC'; n: string; d: string; q: number; x: string }
+
+/**
+ * OPs abertas (ops.XLSX): saldo = quantidade da ordem − fornecida − refugo confirmado (mínimo 0).
+ * Confere com ops_saldos.xlsx do modelo de referência em 1.925 de 1.930 itens (09/12/2026).
+ */
+export function parseOps(d: ArrayBuffer | Uint8Array, out = new Map<string, OrdensAbertas>()): Map<string, OrdensAbertas> {
+  const rows = readSheet(d);
+  requireCols(rows, 'ops', ['Material', 'Tipo de ordem', 'Quantidade da ordem', 'Qtd.fornecida', 'Quantidade de refugo confirmada']);
+  for (const r of rows) {
+    const m = str(r.Material); if (!m) continue;
+    const q = Math.max(0, num(r['Quantidade da ordem']) - num(r['Qtd.fornecida']) - num(r['Quantidade de refugo confirmada']));
+    if (!q) continue;
+    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0, lista: [] };
+    const tipo = str(r['Tipo de ordem']);
+    o.op += q; if (/^ZDD/i.test(tipo)) o.opDD += q;
+    o.lista.push({ k: 'OP', n: str(r.Ordem), d: dk(r['Data de conclusão base']), q, x: tipo });
+    out.set(m, o);
+  }
+  return out;
+}
+
+/** OCs abertas (ocs.XLSX): saldo = "Entrada/Nec." por linha de pedido. Confere 100% com ocs_saldos.xlsx (09/12/2026). */
+export function parseOcs(d: ArrayBuffer | Uint8Array, out = new Map<string, OrdensAbertas>()): Map<string, OrdensAbertas> {
+  const rows = readSheet(d);
+  requireCols(rows, 'ocs', ['Material', 'Entrada/Nec.']);
+  for (const r of rows) {
+    const m = str(r.Material); const q = num(r['Entrada/Nec.']);
+    if (!m || !q) continue;
+    const o = out.get(m) ?? { op: 0, opDD: 0, oc: 0, lista: [] };
+    o.oc += q; out.set(m, o);
+    const it = str(r.Item);
+    o.lista.push({ k: 'OC', n: str(r.Pedido) + (it ? `/${it}` : ''), d: dk(r['Rem/FimBas']), q, x: str(r['Nome do Fornecedor']) });
+  }
+  return out;
 }

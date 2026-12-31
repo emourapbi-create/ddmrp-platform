@@ -9,7 +9,8 @@
  */
 
 export interface StockRow { material: string; deposito: string | null; livre: number; qualidade: number }
-export interface NipRow { material: string; qtd: number }
+/** NIP aberta: material, quantidade e, quando o relatório traz, número e data de entrega (AAAA-MM-DD). */
+export interface NipRow { material: string; qtd: number; nip?: string; data?: string }
 
 /** O relatório kanban lift traz códigos numéricos sem os zeros à esquerda do SAP (18 dígitos). */
 export function normalizeMaterial(code: string): string {
