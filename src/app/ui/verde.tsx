@@ -190,7 +190,7 @@ function Linha({ r, v, s, ctx, testar }: { r: AppRow; v: V; s?: Sim; ctx: Ctx; t
       </td>
       <td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
       <td><div class="crit">{crit.map(([k, l, q]) => <div class={k === og ? 'on' : ''} title={`${l}: ${nf.format(q)} ${r.umb}`}><span>{l}</span><b>{nc(q, q < 100 ? 1 : 0)}</b></div>)}</div></td>
-      <td class="n">{campo('moq', 'Lote mínimo')}<div class="note" title="Dias de consumo que o lote cobre">{s?.moq != null ? `era ${nc(r.moq)}` : r.adu > 0 && r.moq > 0 ? `${nf0.format(r.moq / r.adu)} dias` : ''}</div></td>
+      <td class="n">{campo('moq', 'Lote mínimo')}<div class="note" title="Dias de consumo que o lote cobre">{s?.moq != null ? `era ${nc(r.moq)}` : r.adu > 0 && r.moq > 0 ? `${nf0.format(r.moq / r.adu)} dias` : ''}</div>{r.adu > 0 && <div class="note" title={`ADU usado na rodada${r.daf !== 1 ? `, já com DAF ${nf3.format(r.daf)}` : ''}: ${nf.format(r.adu)} ${r.umb} por dia`}>ADU {r.adu < 1 ? nf3.format(r.adu) : nc(r.adu, 1)}</div>}</td>
       <td class="n">{campo('cd', 'Ciclo desejado')}<div class="note">{s?.cd != null ? `era ${nf.format(r.cd)}` : ''}</div></td>
       <td class="n"><b title={nf.format(v.tog)}>{nc(v.tog)}</b>{money(v.tog)}</td>
       <td class="n"><b title={nf.format(v.ideal)}>{nc(v.ideal)}</b>{money(v.ideal)}</td>
