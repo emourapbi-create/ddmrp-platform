@@ -9,7 +9,7 @@ import { brl0, brlC, nc, useFilters } from './views';
 const PS = 100;
 export const ORIGEM: Record<Origem, string> = { lote: 'Lote mínimo', ciclo: 'Ciclo desejado', lt: 'Lead time' };
 const ORIGENS: Origem[] = ['lote', 'ciclo', 'lt'];
-type SK = 'm' | 'pl' | 't' | 'origem' | 'moq' | 'cd' | 'tog' | 'ideal' | 'dif' | 'pct' | 'sim';
+type SK = 'm' | 'pl' | 't' | 'origem' | 'adu' | 'moq' | 'cd' | 'tog' | 'ideal' | 'dif' | 'pct' | 'sim';
 const pct1 = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const sinal = (v: number, f: (x: number) => string) => (Math.abs(v) < 0.5 ? f(0) : `${v > 0 ? '+' : '−'}${f(Math.abs(v))}`);
 
@@ -43,7 +43,7 @@ export function ComposicaoVerde({ ctx }: { ctx: Ctx }) {
       const p = r.pu > 0 ? r.pu : 0;
       switch (sortK) {
         case 'm': return cod(r.m); case 'pl': return r.pl; case 't': return TIPO_LABEL[r.t] ?? r.t; case 'origem': return ORIGEM[v.origem];
-        case 'moq': return r.moq; case 'cd': return r.cd; case 'pct': return v.pct;
+        case 'adu': return r.adu; case 'moq': return r.moq; case 'cd': return r.cd; case 'pct': return v.pct;
         case 'tog': return v.tog * p; case 'ideal': return v.ideal * p; case 'dif': return v.dif * p;
         case 'sim': return v.sim ? (v.sim.tog - v.tog) * p : 0;
       }
@@ -79,11 +79,11 @@ export function ComposicaoVerde({ ctx }: { ctx: Ctx }) {
     finally { setSims(rest); if (!rest.size) setSoSim(false); setBusy(false); }
   };
 
-  const th = (k: SK, label: string, n?: boolean, title?: string) => (
-    <th class={n ? 'n' : ''} title={title} aria-sort={sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined}>
-      <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : n && k !== 'sim' ? -1 : 1); setSortK(k); setPage(0); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
-    </th>
+  const ord = (k: SK) => (sortK === k ? (sortD > 0 ? 'ascending' : 'descending') : undefined);
+  const bt = (k: SK, label: string, n?: boolean) => (
+    <button type="button" class="thb" onClick={() => { setSortD(sortK === k ? -sortD : n && k !== 'sim' ? -1 : 1); setSortK(k); setPage(0); }}>{label}{sortK === k ? (sortD > 0 ? ' ↑' : ' ↓') : ''}</button>
   );
+  const th = (k: SK, label: string, n?: boolean, title?: string) => <th class={n ? 'n' : ''} title={title} aria-sort={ord(k)}>{bt(k, label, n)}</th>;
   const kpi = (k: Origem, sub: string) => {
     const on = !!o && o !== NONE && selOf(o).length === 1 && selOf(o)[0] === k;
     return (
@@ -150,10 +150,10 @@ export function ComposicaoVerde({ ctx }: { ctx: Ctx }) {
 
       <div class="scroll"><table class="plan fixo vdt">
         <colgroup>
-          <col style={{ width: '15.5%' }} /><col style={{ width: '5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '12.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '7.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '10%' }} />
+          <col style={{ width: '15.5%' }} /><col style={{ width: '9%' }} /><col style={{ width: '12.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '7.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '6%' }} /><col style={{ width: '8.5%' }} />
         </colgroup>
         <thead><tr>
-          {th('m', 'Item · unidade')}{th('pl', 'Planej.')}{th('t', 'Desacopl.')}{th('origem', 'Define o verde')}
+          {th('m', 'Item · unidade')}<th aria-sort={ord('t') ?? ord('pl')}><div>{bt('t', 'Desacopl.')}</div><div>{bt('pl', 'Planej.')}</div></th>{th('origem', 'Define o verde')}{th('adu', 'ADU', true, 'Consumo médio diário usado na rodada, já com DAF')}
           {th('moq', 'Lote mín.', true)}{th('cd', 'Ciclo (dias)', true, 'Ciclo desejado, em dias de consumo')}{th('tog', 'TOG em uso', true)}{th('ideal', 'TOG ideal', true)}
           {th('dif', 'Variação', true)}{th('pct', '%', true, 'Variação sobre o TOG ideal')}{th('sim', 'Simulado', true, 'Mudança no TOG com o lote e o ciclo em teste')}
         </tr></thead>
@@ -188,9 +188,10 @@ function Linha({ r, v, s, ctx, testar }: { r: AppRow; v: V; s?: Sim; ctx: Ctx; t
         <div class="it2" title={`${r.u} · ${r.d}`}><b class="un">{r.u}</b> · {r.d}</div>
         {pend.length > 0 && <div class="note" title={`Gravado por ${ctx.name(cur!.by)}, ${fdt(cur!.at)}`}>cadastro: {pend.join(', ')} no próximo cálculo</div>}
       </td>
-      <td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>
+      <td>{TIPO_LABEL[r.t] ?? r.t}<div class="note" title="Planejador">{r.pl}</div></td>
       <td><div class="crit">{crit.map(([k, l, q]) => <div class={k === og ? 'on' : ''} title={`${l}: ${nf.format(q)} ${r.umb}`}><span>{l}</span><b>{nc(q, q < 100 ? 1 : 0)}</b></div>)}</div></td>
-      <td class="n">{campo('moq', 'Lote mínimo')}<div class="note" title="Dias de consumo que o lote cobre">{s?.moq != null ? `era ${nc(r.moq)}` : r.adu > 0 && r.moq > 0 ? `${nf0.format(r.moq / r.adu)} dias` : ''}</div>{r.adu > 0 && <div class="note" title={`ADU usado na rodada${r.daf !== 1 ? `, já com DAF ${nf3.format(r.daf)}` : ''}: ${nf.format(r.adu)} ${r.umb} por dia`}>ADU {r.adu < 1 ? nf3.format(r.adu) : nc(r.adu, 1)}</div>}</td>
+      <td class="n" title={`ADU usado na rodada: ${nf3.format(r.adu)} ${r.umb} por dia`}><b>{r.adu < 1 ? nf3.format(r.adu) : nc(r.adu, 1)}</b><div class="note">{r.umb}/dia</div>{r.daf !== 1 && <div class="note">DAF {nf3.format(r.daf)}</div>}</td>
+      <td class="n">{campo('moq', 'Lote mínimo')}<div class="note" title="Dias de consumo que o lote cobre">{s?.moq != null ? `era ${nc(r.moq)}` : r.adu > 0 && r.moq > 0 ? `${nf0.format(r.moq / r.adu)} dias` : ''}</div></td>
       <td class="n">{campo('cd', 'Ciclo desejado')}<div class="note">{s?.cd != null ? `era ${nf.format(r.cd)}` : ''}</div></td>
       <td class="n"><b title={nf.format(v.tog)}>{nc(v.tog)}</b>{money(v.tog)}</td>
       <td class="n"><b title={nf.format(v.ideal)}>{nc(v.ideal)}</b>{money(v.ideal)}</td>
