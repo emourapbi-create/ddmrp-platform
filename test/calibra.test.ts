@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { atendimento, avaliar, calibrar, necessidadeDiaria, necessidadeEstimada, type FactorProfile } from '../src/engine';
+import { aplicaProposta, aplicavel, calibraGrupos, mudancaVar, necessidade, resumoCal, verifica } from '../src/app/calibra';
+import type { AppRow } from '../src/app/model';
+import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
+
+const pf: FactorProfile = { dltLimInf: 5, dltLimSup: 20, dltS: 0.7, dltM: 0.5, dltL: 0.3, varLimInf: 0.3, varLimSup: 0.7, varL: 0.3, varM: 0.5, varH: 0.7 };
+const cfg = { base: [{ unidade: 'A', tipoMaterial: 'MANUFATURADO', ...pf }], matriz: [], calib: [] } as any;
+const meta = { nivel: 0.9, itens: 0.8, escopo: 'tudo' as const };
+const row = (m: string, o: Partial<AppRow> = {}): AppRow => ({ m, d: '', u: 'A', t: 'MANUFATURADO', pl: '505', po: 'unidade', adu: 10, daf: 1, dlt: 10, td: 'CORRIDO', tor: 65, toy: 165, tog: 265,
+  moq: 0, cd: 5, pu: 2, tx: 0.2, vo: 'c', cm: [10, 2], err: '', np: [0.4, 0.5, 0.6, 0.7], nd: 60, ...o }) as AppRow;
+const grupo = (o: Partial<AppRow>, n = 12) => Array.from({ length: n }, (_, i) => row(`M${i}`, o));
+
+describe('necessidade de vermelho pelo consumo', () => {
+  const liso = Array(180).fill(10), pico = liso.map((_, i) => (i % 45 === 40 ? 450 : 0));
+  it('cresce com o nível e com a irregularidade, e cada nível é alcançado na repetição', () => {
+    const a = necessidadeDiaria(liso, 10, 50), b = necessidadeDiaria(pico, 10, 50);
+    expect(b[1]).toBeGreaterThan(a[1]);
+    for (const k of [a, b]) for (let i = 1; i < 4; i++) expect(k[i]).toBeGreaterThanOrEqual(k[i - 1]);
+    [0.9, 0.95, 0.98, 0.99].forEach((p, i) => expect(atendimento(pico, 10, b[i] * 100, 100, 50)).toBeGreaterThanOrEqual(p));
+  });
+  it('a estimativa também cresce com o desvio', () => {
+    const e = (desvio: number) => necessidadeEstimada({ media: 10, desvio, dlt: 10, verde: 50 })[1];
+    expect(e(20)).toBeGreaterThan(e(5));
+  });
+});
+
+describe('calibração por planejador', () => {
+  it('protege de menos: propõe faixas do método que chegam à meta', () => {
+    const [g] = calibraGrupos(grupo({ np: [1.2, 1.3, 1.4, 1.5], tx: 1.5 }), cfg, meta);
+    expect(g.sit).toBe('baixo'); expect(g.av.prot).toBe(0); expect(g.ap!.prot).toBe(1); expect(aplicavel(g)).toBe(true);
+    expect(g.prop!.varH).toBeLessThanOrEqual(1); expect(g.prop!.dltS).toBeLessThanOrEqual(1);
+  });
+  it('estoque além do necessário: propõe menos estoque sem perder a meta', () => {
+    const [g] = calibraGrupos(grupo({ np: [0.1, 0.1, 0.1, 0.1], tx: 1.5 }), cfg, meta);
+    expect(g.sit).toBe('alto'); expect(g.ap!.medio).toBeLessThan(g.av.medio); expect(g.ap!.prot).toBeGreaterThanOrEqual(0.8);
+  });
+  it('depois de aplicada, a proposta fica adequada e os outros planejadores não mudam', () => {
+    const rows = [...grupo({ np: [1.2, 1.3, 1.4, 1.5], tx: 1.5 }), ...grupo({ pl: '506' }).map((r) => ({ ...r, m: 'X' + r.m }))];
+    const outro = { unidade: 'A', tipoMaterial: 'MANUFATURADO', planejador: '506', ...pf };
+    const gs = calibraGrupos(rows, { ...cfg, matriz: [outro] }, meta);
+    const matriz = aplicaProposta([outro], gs.filter((g) => g.pl === '505'));
+    expect(matriz).toHaveLength(2); expect(matriz[0]).toEqual(outro);
+    expect(calibraGrupos(rows, { ...cfg, matriz }, meta).find((g) => g.pl === '505')!.sit).toBe('ok');
+  });
+  it('meta impossível vira revisão item a item ou proposta que não atinge; sem histórico, poucos dados', () => {
+    const [g] = calibraGrupos(grupo({ np: [8, 8, 8, 8] }), cfg, meta);
+    expect(g.atinge).toBe(false); expect(g.sit).toBe('item');
+    expect(calibraGrupos(grupo({ np: undefined, nd: 2 }), cfg, meta)[0].sit).toBe('sem');
+  });
+  it('item com faixas próprias fica fora; planejador com poucos itens usa a unidade', () => {
+    const rows = [...grupo({}), row('P', { po: 'item' }), row('Q', { pl: '507' })];
+    const gs = calibraGrupos(rows, cfg, meta);
+    expect(gs.flatMap((g) => g.rows)).toHaveLength(13); expect(gs.find((g) => g.pl === '507')!.escala).toBe('unidade');
+    expect(resumoCal(gs).grupos).toBe(2);
+  });
+  it('a proposta é a de menor estoque entre as que atingem a meta, também frente ao perfil atual', () => {
+    const it0 = Array.from({ length: 30 }, (_, i) => ({ y: 100, g0: 20, dlt: 2 + i, cv: 0.1 + i / 15, k: 0.3 + i / 60 }));
+    const p = calibrar(it0, pf, 0.7, 'tudo')!, a = avaliar(it0, p.perfil), at = avaliar(it0, pf);
+    expect(p.atinge).toBe(true); expect(a.prot).toBeGreaterThanOrEqual(0.7); if (at.prot >= 0.7) expect(a.medio).toBeLessThanOrEqual(at.medio * 1.001);
+  });
+});
+
+describe('faixas legíveis e seguras', () => {
+  it('grupo com um só DLT não gera faixa em zero, e classe vazia fica com o fator atual dentro do intervalo do método', () => {
+    const its = Array.from({ length: 20 }, (_, i) => ({ y: 100, g0: 20, dlt: 72, cv: 1 + i / 10, k: 0.3 }));
+    const p = calibrar(its, { ...pf, dltS: 0.3, varL: 0.1 }, 0.8, 'tudo')!.perfil;
+    expect(p.dltLimInf).toBeGreaterThan(0); expect(p.dltLimSup).toBeGreaterThan(p.dltLimInf); expect(p.dltLimSup).toBeLessThan(72);
+    expect(p.dltL).toBe(0.2); expect(p.dltS).toBe(0.65); expect(p.dltM).toBe(0.5);
+  });
+});
+
+describe('verificação a cada carga', () => {
+  it('conta quem mudou de classe só pelo consumo real', () => {
+    const antes = [row('A'), row('B', { tx: 1 }), row('C', { vo: 'd' }), row('D')], agora = [row('A', { tx: 0.9 }), row('B', { tx: 0.5 }), row('C', { tx: 2 }), row('D')];
+    expect(mudancaVar(agora, new Map(antes.map((r) => [r.m, r])), () => pf)).toEqual({ comparados: 3, subiram: 1, desceram: 1 });
+    expect(verifica(agora, cfg, { ref: '2026-12-16', rows: antes }).mud!.subiram).toBe(1);
+  });
+  it('rodada antiga, sem necessidade guardada, usa a estimativa', () => {
+    const r = row('A', { np: undefined, nd: undefined });
+    expect(necessidade(r, 0.9)!.fonte).toBe('estimado'); expect(necessidade(row('A'), 0.9)).toEqual({ k: 0.4, fonte: 'diario' });
+  });
+  it('a base guarda o consumo diário e o cálculo tira dele a necessidade; base antiga segue sem ela', () => {
+    const hoje = new Date('2026-12-17T00:00:00Z'), dia = (n: number) => new Date(+hoje - n * 86_400_000).toISOString().slice(0, 10);
+    const cons = new Map([['M', new Map(Array.from({ length: 60 }, (_, i) => [dia(2 * i + 1), i % 5 ? 10 : 60] as [string, number]))]]);
+    const cad: any = { material: 'M', descricao: 'x', unidade: 'A', familia: '', tmat: 'ZHAL', tipSupr: 'E', umb: 'PC', tem: 0, pep: 0, moq: 0, loteMultiplo: 0, planejador: '505', status: '03', validade: '' };
+    const aj: any = { calcular: 'DDMRP', material: 'M', tipoMaterial: 'MANUFATURADO', ltFab: 10, ltNest: 0, ltTerc: 0, cicloDdmrp: 0, ltPmp: 0, cicloDesejado: 5, diasDemanda: 30, tipoDia: 'CORRIDO' };
+    const b = prepareBase({ hoje, cadastro: [cad], ajustes: [aj], estrutura: [], carteira: [{ material: 'M', data: new Date('2026-12-20T00:00:00Z'), qtd: 300 }] as any, estoque: [], kanban: new Map() as any, nips: [], consumo: cons, consumoDesde: dia(120) });
+    expect(b.janela).toBe(120); expect(b.itens[0].cd).toHaveLength(60); expect(b.itens[0].cons!.cv).toBeGreaterThan(0);
+    const v = unpackBase(b.hoje, JSON.parse(JSON.stringify(packBase(b))));
+    expect({ janela: v.janela, cd: v.itens[0].cd, cons: v.itens[0].cons }).toEqual({ janela: 120, cd: b.itens[0].cd, cons: b.itens[0].cons });
+    const par: any = { ajustes: [aj], grupos: [], daf: new Map(), bloqueados: new Set(), master: { base: ['MATERIA-PRIMA', 'MANUFATURADO', 'TERCERIZADO', 'PRODUTO-PRONTO', 'CONSUMIVEL'].map((tipoMaterial) => ({ unidade: 'A', tipoMaterial, ...pf })), matriz: [], itens: new Map() } };
+    const n = computeBase(v, par)[0].necessidade!;
+    expect(n).toMatchObject({ dias: 60, estimado: false }); expect(n.k![0]).toBeGreaterThan(0);
+    const antiga = unpackBase(b.hoje, packBase(b).map((r) => r.slice(0, 21)));
+    expect(antiga.janela).toBeUndefined(); expect(computeBase(antiga, par)[0].necessidade).toBeUndefined();
+  });
+});

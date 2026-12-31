@@ -1,0 +1,145 @@
+/**
+ * Calibração dos parâmetros por planejador: junta os itens da rodada por unidade × ponto de desacoplamento × planejador,
+ * compara o cadastro atual com a proposta de menor estoque que alcança a meta de proteção e diz se os parâmetros servem.
+ */
+import {
+  MIN_DIAS_CONSUMO, NIVEIS, avaliar, calibrar, classeVar, matrixKey, necessidadeEstimada, razaoVermelho, resolveProfile,
+  type Avaliacao, type Escopo, type FactorProfile, type GroupProfile, type ItemCal, type MatrixProfile,
+} from '../engine';
+import type { AppRow, Config, MetaCal } from './model';
+
+/** Padrão: 90% do consumo atendido direto do estoque em 80% dos itens, mexendo em lead time e variabilidade. */
+export const META_PADRAO: MetaCal = { nivel: 0.9, itens: 0.8, escopo: 'tudo' };
+export const metaDe = (c: Pick<Config, 'calib'>): MetaCal => c.calib?.[0] ?? META_PADRAO;
+/** Itens com histórico para calibrar o planejador sozinho; com menos, usa os itens da unidade × ponto (ou do ponto). */
+export const MIN_ITENS = 10;
+/** Folga de estoque médio (5%) e de proteção (2 pontos) antes de dizer que o parâmetro está inadequado. */
+const FOLGA_EST = 1.05, FOLGA_PROT = 0.02;
+/** CV de um item com o mínimo de dias de consumo, todos iguais, em 90 dias: acima disso o histórico é curto (rodadas sem o consumo diário). */
+const CV_MAX_EST = Math.sqrt(90 / MIN_DIAS_CONSUMO - 1);
+
+/** Necessidade do item (vermelho ÷ amarelo) no nível da meta; null = sem histórico suficiente. */
+export function necessidade(r: AppRow, nivel: number): { k: number; fonte: 'diario' | 'estimado' } | null {
+  const i = NIVEIS.findIndex((n) => Math.abs(n - nivel) < 1e-9);
+  if (i < 0 || r.err || !(r.toy > r.tor)) return null;
+  if (r.np) return { k: r.np[i], fonte: r.ne ? 'estimado' : 'diario' };
+  if (r.nd != null) return null; // há consumo diário, mas com poucos dias de consumo
+  if (r.vo !== 'c' || !r.cm || !(r.cm[0] > 0) || r.tx > CV_MAX_EST) return null;
+  const c = r.td === 'UTIL' ? 7 / 5 : 1;
+  return { k: necessidadeEstimada({ media: r.cm[0], desvio: r.cm[1], dlt: r.dlt * c, verde: Math.max(r.moq, r.cm[0] * c * r.cd) })[i], fonte: 'estimado' };
+}
+
+export type SitCal = 'baixo' | 'alto' | 'item' | 'ok' | 'sem';
+export interface GrupoCal {
+  key: string; u: string; t: string; pl: string; rows: AppRow[];
+  atual: GroupProfile; av: Avaliacao;
+  prop: FactorProfile | null; ap: Avaliacao | null; atinge: boolean;
+  /** De onde vieram os itens da calibração: do planejador, da unidade × ponto ou só do ponto. */
+  escala: 'planejador' | 'unidade' | 'ponto';
+  sit: SitCal;
+  /** Parcela dos itens na classe de variabilidade mais cheia, com os parâmetros atuais. */
+  concentra: number;
+  /** ADU da rodada (sem DAF) ÷ consumo médio real, em valor; null sem consumo. */
+  aduCons: number | null;
+  estimados: number;
+}
+
+const itemCal = (r: AppRow, nivel: number): ItemCal => {
+  const p = r.pu > 0 ? r.pu : 0;
+  return { y: (r.toy - r.tor) * p, g0: Math.max(r.moq, r.adu * r.cd) * p, dlt: r.dlt, cv: r.tx, k: necessidade(r, nivel)?.k ?? null };
+};
+
+function situacao(av: Avaliacao, ap: Avaliacao | null, atinge: boolean, meta: number): SitCal {
+  if (!ap || !av.medidos) return 'sem';
+  if (av.prot + 1e-9 < meta) return !atinge && av.prot + FOLGA_PROT >= ap.prot ? 'item' : 'baixo';
+  // Sem reais (itens sem custo) não há como falar em estoque a mais. A proposta só reduz se mantiver a meta.
+  return atinge && ap.medio > 0 && av.medio > ap.medio * FOLGA_EST ? 'alto' : 'ok';
+}
+
+/** Calibra todos os grupos da rodada contra o cadastro atual de perfis. */
+export function calibraGrupos(rows: AppRow[], cfg: Pick<Config, 'base' | 'matriz'>, meta: MetaCal): GrupoCal[] {
+  const base = new Map(cfg.base.map((b) => [`${b.unidade}|${b.tipoMaterial}`, b]));
+  const matriz = new Map(cfg.matriz.map((m) => [matrixKey(m.unidade, m.tipoMaterial, m.planejador), m]));
+  const g = new Map<string, AppRow[]>(), ut = new Map<string, ItemCal[]>(), pt = new Map<string, ItemCal[]>();
+  const cal = new Map<string, ItemCal>();
+  const add = <T,>(m: Map<string, T[]>, k: string, x: T) => { const a = m.get(k); if (a) a.push(x); else m.set(k, [x]); };
+  for (const r of rows) {
+    // Item com faixas próprias não segue o perfil do planejador.
+    if (r.err || !(r.toy > r.tor) || r.po === 'item') continue;
+    const i = itemCal(r, meta.nivel); cal.set(r.m, i);
+    add(g, matrixKey(r.u, r.t, r.pl), r); add(ut, `${r.u}|${r.t}`, i); add(pt, r.t, i);
+  }
+  const med = (l: ItemCal[]) => l.reduce((n, i) => n + (i.k != null ? 1 : 0), 0);
+  const out: GrupoCal[] = [];
+  for (const [key, rs] of g) {
+    const { u, t, pl } = rs[0];
+    const atual = resolveProfile(u, t, pl, base, matriz)?.perfil;
+    if (!atual) continue;
+    const itens = rs.map((r) => cal.get(r.m)!);
+    const [escala, fonte] = med(itens) >= MIN_ITENS ? ['planejador', itens] as const : med(ut.get(`${u}|${t}`)!) >= MIN_ITENS ? ['unidade', ut.get(`${u}|${t}`)!] as const : ['ponto', pt.get(t)!] as const;
+    const p = med(itens) ? calibrar(fonte, atual, meta.itens, meta.escopo) : null;
+    const av = avaliar(itens, atual), ap = p && avaliar(itens, p.perfil);
+    const atinge = !!ap && ap.prot + 1e-9 >= meta.itens;
+    let adu = 0, cons = 0;
+    for (const r of rs) if (r.vo === 'c' && r.cm && r.cm[0] > 0 && r.pu > 0) { adu += r.adu / (r.daf || 1) * r.pu; cons += r.cm[0] * (r.td === 'UTIL' ? 7 / 5 : 1) * r.pu; }
+    out.push({
+      key, u, t, pl, rows: rs, atual, av, prop: p?.perfil ?? null, ap, atinge, escala, sit: situacao(av, ap, atinge, meta.itens),
+      concentra: Math.max(av.cl.L, av.cl.M, av.cl.H) / rs.length, aduCons: cons > 0 ? adu / cons : null,
+      estimados: rs.filter((r) => necessidade(r, meta.nivel)?.fonte === 'estimado').length,
+    });
+  }
+  return out;
+}
+
+export interface ResumoCal { grupos: number; baixo: number; alto: number; item: number; ok: number; sem: number }
+export const resumoCal = (l: GrupoCal[]): ResumoCal => {
+  const o: ResumoCal = { grupos: l.length, baixo: 0, alto: 0, item: 0, ok: 0, sem: 0 };
+  for (const x of l) o[x.sit]++;
+  return o;
+};
+
+const FC: Array<keyof FactorProfile> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
+/** Matriz de perfis com a proposta aplicada aos planejadores escolhidos; os outros não mudam. */
+export function aplicaProposta(matriz: MatrixProfile[], gs: GrupoCal[]): MatrixProfile[] {
+  const novo = new Map(gs.filter((x) => x.prop).map((x) => [x.key, { unidade: x.u, tipoMaterial: x.t, planejador: x.pl, ...Object.fromEntries(FC.map((f) => [f, x.prop![f]])) } as MatrixProfile]));
+  const out = matriz.map((m) => { const k = matrixKey(m.unidade, m.tipoMaterial, m.planejador), n = novo.get(k); novo.delete(k); return n ? { ...m, ...n } : m; });
+  return [...out, ...novo.values()];
+}
+
+/** Um item do grupo: necessidade, classe e vermelho (quantidade) com o parâmetro atual e com o proposto. */
+export function itemDoGrupo(r: AppRow, g: GrupoCal, nivel: number) {
+  const n = necessidade(r, nivel), y = r.toy - r.tor;
+  const f = (p: FactorProfile) => razaoVermelho(r.dlt, r.tx, p);
+  const a = f(g.atual), p = g.prop ? f(g.prop) : null;
+  return { r, k: n?.k ?? null, fonte: n?.fonte ?? null, y, ra: a * y, rp: p == null ? null : p * y, rn: n ? n.k * y : null,
+    ca: classeVar(r.tx, g.atual), cp: g.prop ? classeVar(r.tx, g.prop) : null, okA: n ? a + 1e-9 >= n.k : null, okP: n && p != null ? p + 1e-9 >= n.k : null };
+}
+export type { Escopo };
+
+/** Só há o que aplicar quando o parâmetro protege de menos ou guarda estoque demais. */
+export const aplicavel = (g: GrupoCal) => !!g.prop && (g.sit === 'baixo' || g.sit === 'alto');
+
+export interface MudancaVar { comparados: number; subiram: number; desceram: number }
+/** Itens que trocaram de classe de variabilidade desde a rodada anterior, com as faixas atuais e só pelo consumo real. */
+export function mudancaVar(rows: AppRow[], antes: Map<string, AppRow>, p: (r: AppRow) => FactorProfile | undefined): MudancaVar {
+  const o: MudancaVar = { comparados: 0, subiram: 0, desceram: 0 }, ord = { L: 0, M: 1, H: 2 };
+  for (const r of rows) {
+    const a = antes.get(r.m), f = p(r);
+    if (!a || !f || r.vo !== 'c' || a.vo !== 'c') continue;
+    o.comparados++;
+    const d = ord[classeVar(r.tx, f)] - ord[classeVar(a.tx, f)];
+    if (d > 0) o.subiram++; else if (d < 0) o.desceram++;
+  }
+  return o;
+}
+/** Verificação guardada a cada carga ou recálculo. */
+export interface VerificaCal extends ResumoCal { meta: MetaCal; ref?: string; mud?: MudancaVar }
+export function verifica(rows: AppRow[], cfg: Pick<Config, 'base' | 'matriz' | 'calib'>, antes?: { ref: string; rows: AppRow[] } | null): VerificaCal {
+  const meta = metaDe(cfg), gs = calibraGrupos(rows, cfg, meta);
+  const out: VerificaCal = { ...resumoCal(gs), meta };
+  if (antes?.rows.length) {
+    const pf = new Map(gs.flatMap((g) => g.rows.map((r) => [r.m, g.atual] as const)));
+    out.ref = antes.ref; out.mud = mudancaVar(rows, new Map(antes.rows.map((r) => [r.m, r])), (r) => pf.get(r.m));
+  }
+  return out;
+}

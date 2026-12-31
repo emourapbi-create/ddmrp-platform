@@ -59,3 +59,8 @@ npm test
 npx tsx scripts/parity.ts "C:\caminho\para\09.12.2026 - DDPMP"
 ```
 Os arquivos de dados da empresa não entram no repositório.
+
+## Calibração dos parâmetros (Eduardo, 31/12/2026)
+- Necessidade do item: menor vermelho ÷ amarelo que atende 90/95/98/99% do consumo direto do estoque, repetindo o consumo diário (consumo.xlsx, até 180 dias corridos). Sem consumo diário guardado, ou com janela menor que dois lead times, é estimada por média e desvio. Menos de 5 dias com consumo = sem histórico.
+- Proposta por unidade × ponto × planejador: faixas e fatores de menor estoque médio (vermelho + verde/2) que protegem a parcela-meta dos itens (padrão 90% do consumo, 80% dos itens; cfg/calib), dentro dos intervalos de Orlicky, 3ª ed. (2011), fig. 24-12 e 24-13. Menos de 10 itens com histórico: usa os itens da unidade × ponto, depois do ponto.
+- A cada carga ou recálculo o processo guarda a verificação (planejadores inadequados e itens que mudaram de classe). Nada muda no cadastro sem confirmação.

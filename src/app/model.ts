@@ -27,6 +27,8 @@ export interface AppRow {
   pf: number[]; tx: number;
   /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'd' = carteira (sem consumo no período). cm = [média, desvio] diários do consumo. */
   vo?: 'c' | 'd'; cm?: [number, number] | null;
+  /** Vermelho ÷ amarelo que o consumo real exige em cada nível de atendimento (NIVEIS); ne = estimado por média e desvio; nd = dias com consumo na janela. */
+  np?: number[]; ne?: 1; nd?: number;
   /** ADU calculado pela carteira (sem DAF e sem ADU fixa) e ADU fixa usada na rodada (sem DAF), se houver. */
   ac?: number; fx?: number | null;
   /** Terceirizado pela estrutura: algum filho imediato está na lista de terceirizados (1); ausente = não ou sem lista. */
@@ -53,8 +55,10 @@ export interface DafCad { m: string; f: number; ini: string; fim: string; u?: st
 export interface DiaBloqueado { d: string; obs?: string }
 /** ADU fixa (demanda arbitrada): substitui o ADU calculado do item enquanto vigente; o DAF continua valendo por cima. */
 export interface AduFixaCad { m: string; a: number; ini: string; fim: string; u?: string; obs?: string }
-export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[]; adufixa: AduFixaCad[] }
-export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [], adufixa: [] });
+/** Meta da calibração dos parâmetros: parcela do consumo atendida do estoque, parcela dos itens que a alcança e o que pode mudar. Uma linha só. */
+export interface MetaCal { nivel: number; itens: number; escopo: 'var' | 'tudo' }
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[]; adufixa: AduFixaCad[]; calib: MetaCal[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [], adufixa: [], calib: [] });
 /** ADU fixa vigente por material na data (com duas linhas vigentes vale a última). */
 export const aduFixaVigente = (list: AduFixaCad[], dia: string) => { const m = new Map<string, number>(); for (const x of list) if (dafSituacao(x as any, dia) === 'vigente' && x.a >= 0) m.set(x.m, x.a); return m; };
 /** Situação de uma linha de DAF na data: vigente, futura ou vencida. */
@@ -109,7 +113,9 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null, pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null,
+    ...(r.necessidade ? { nd: r.necessidade.dias, ...(r.necessidade.k ? { np: r.necessidade.k.map((x) => Math.ceil(x * 100) / 100) } : {}), ...(r.necessidade.estimado ? { ne: 1 as const } : {}) } : {}),
+    pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
     na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),
     od: [
       ...(r.nipsLista ?? []).map((x) => ['N', x.n, x.d, r2(x.q), ''] as [string, string, string, number, string]),

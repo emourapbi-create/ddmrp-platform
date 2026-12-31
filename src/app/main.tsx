@@ -12,6 +12,7 @@ import { fd, nf0 } from './ui/parts';
 import { Historico, Planejamento } from './ui/views';
 import { Disparos } from './ui/disparos';
 import { Daf } from './ui/daf';
+import { Calibracao } from './ui/calibra';
 import { ComposicaoVerde } from './ui/verde';
 import { Execucao } from './ui/execucao';
 import { Processo, type Motor } from './ui/processo';
@@ -22,10 +23,10 @@ import { setPreset } from './ui/parts';
 
 declare global { interface Window { claude?: { use: (n: string) => Promise<any> } } }
 
-type Tab = 'assistente' | 'pendencias' | 'daf' | 'disparos' | 'planejamento' | 'verde' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
+type Tab = 'assistente' | 'pendencias' | 'daf' | 'disparos' | 'planejamento' | 'verde' | 'calibracao' | 'execucao' | 'aderencia' | 'analises' | 'carga' | 'exportacao' | 'historico' | 'cadastros';
 /** Processos (botões principais) e suas telas, na ordem do fluxo. A primeira tela listada em `inicio` abre ao clicar no processo. */
 const PROC: Array<{ id: string; nome: string; inicio: Tab; telas: Array<[Tab, string]> }> = [
-  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Processo e carga'], ['pendencias', 'Pendências'], ['daf', 'Ajustes de ADU'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['verde', 'Composição do verde'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
+  { id: 'plan', nome: 'Planejamento', inicio: 'disparos', telas: [['carga', 'Processo e carga'], ['pendencias', 'Pendências'], ['daf', 'Ajustes de ADU'], ['disparos', 'Disparos'], ['planejamento', 'Planejamento'], ['verde', 'Composição do verde'], ['calibracao', 'Calibração'], ['aderencia', 'Aderência'], ['exportacao', 'Exportação de dados']] },
   { id: 'exec', nome: 'Execução', inicio: 'execucao', telas: [['execucao', 'Execução']] },
   { id: 'ana', nome: 'Análise', inicio: 'analises', telas: [['analises', 'Análise']] },
   { id: 'chat', nome: 'Assistente', inicio: 'assistente', telas: [['assistente', 'Assistente']] },
@@ -271,6 +272,7 @@ function App() {
           : tab === 'historico' ? <Historico ctx={ctx} select={(id) => { setRunId(id); go('planejamento'); }} remove={remove} />
           : tab === 'pendencias' ? <Pendencias ctx={ctx} />
           : tab === 'daf' && !runId ? <Daf ctx={ctx} />
+          : tab === 'calibracao' && !loading ? <Calibracao ctx={ctx} />
           : !runId ? (
             <div class="empty">
               <p>Nenhuma rodada publicada ainda.</p>

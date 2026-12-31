@@ -106,7 +106,7 @@ export function Perfis({ ctx }: { ctx: Ctx }) {
 }
 
 /** Leitura compacta das faixas: lead time e variabilidade, cada uma em três zonas com seu fator. */
-function BandView({ p, ref0 }: { p: FactorProfile; ref0?: FactorProfile }) {
+export function BandView({ p, ref0 }: { p: FactorProfile; ref0?: FactorProfile }) {
   const d = (k: keyof FactorProfile) => (ref0 && ref0[k] !== p[k] ? 'diff' : '');
   return (
     <div class="bands">

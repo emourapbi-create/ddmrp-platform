@@ -22,13 +22,13 @@ self.onmessage = async (ev: MessageEvent) => {
       step('Lendo carteira de demanda'); const carteira = P.parseCarteira(f.demanda);
       step('Lendo estoque, kanban e NIPs');
       const estoque = P.parseEstoque(f.estoque); const kanban = P.parseKanban(f.kanban); const nips = P.parseNips(f.nips);
-      let consumo: Map<string, Map<string, number>> | undefined;
+      let consumo: Map<string, Map<string, number>> | undefined, consumoDesde: string | undefined;
       if (f.consumo) {
         step('Lendo consumo real (arquivo grande, pode levar alguns segundos)');
-        const ate = new Date(hoje.getTime() - 86_400_000).toISOString().slice(0, 10), desde = new Date(hoje.getTime() - 90 * 86_400_000).toISOString().slice(0, 10);
+        const ate = new Date(hoje.getTime() - 86_400_000).toISOString().slice(0, 10), desde = new Date(hoje.getTime() - P.DIAS_CALIBRA * 86_400_000).toISOString().slice(0, 10);
         const tot = f.consumo.byteLength * 7.5;
         const c = await P.parseConsumoStream(f.consumo, desde, ate, (n) => step(`Lendo consumo real ${Math.min(99, Math.round(n / tot * 100))}%`));
-        consumo = c.porDia;
+        consumo = c.porDia; consumoDesde = c.primeira > desde ? c.primeira : desde;
       }
       let ordens: Map<string, P.OrdensAbertas> | undefined;
       if (f.ops || f.ocs) {
@@ -38,7 +38,7 @@ self.onmessage = async (ev: MessageEvent) => {
       }
       const terceirizados = msg.terc?.length ? new Set<string>(msg.terc) : undefined;
       step('Montando a base do dia');
-      const base = P.prepareBase({ hoje, cadastro, ajustes, estrutura, carteira, estoque, kanban, nips, ordens, consumo, terceirizados });
+      const base = P.prepareBase({ hoje, cadastro, ajustes, estrutura, carteira, estoque, kanban, nips, ordens, consumo, consumoDesde, terceirizados });
       const dd = P.dedupCadastro(cadastro);
       const cad = new Map(cadastro.map((c) => [c.material, c]));
       const log = P.inconsistencias(cadastro, ajustes, carteira, estrutura, dd.duplicados)

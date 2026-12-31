@@ -10,6 +10,7 @@
  * (aberta, em andamento, resolvida). Some da carga = resolvida automaticamente; volta = reaberta.
  */
 import type { AppRow, AjusteCad, Config, ItemEdit, Zona } from './model';
+import type { VerificaCal } from './calibra';
 import type { Inconsistencia } from '../pipeline/regras';
 
 export interface VerKpi {
@@ -26,10 +27,12 @@ export interface ProcMeta {
   versoes: VerMeta[];
   /** Resumo do log de inconsistências da carga, por tipo. */
   log?: Record<string, number>;
+  /** Verificação dos parâmetros por planejador na versão mais recente. */
+  calib?: VerificaCal;
 }
 /** Parâmetros de uma versão: cadastros e fichas dos itens como estavam, e o que mudou no cadastro de parâmetros em relação ao retrato do processo. */
 export interface VerParams {
-  cfg: Omit<Config, 'grupos' | 'limites'>;
+  cfg: Omit<Config, 'grupos' | 'limites' | 'calib'>;
   itens: ItemEdit[];
   ajMud: AjusteCad[]; ajRem: string[];
 }

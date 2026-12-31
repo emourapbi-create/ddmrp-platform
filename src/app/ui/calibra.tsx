@@ -1,0 +1,196 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { NIVEIS } from '../../engine';
+import { aplicaProposta, aplicavel, calibraGrupos, itemDoGrupo, metaDe, mudancaVar, resumoCal, type GrupoCal, type SitCal } from '../calibra';
+import type { AppRow, MetaCal } from '../model';
+import type { Ctx } from './ctx';
+import { Multi, NONE, cod, fd, has, joinSel, nf, nf0, pct, remember, remembered, sel as selOf, uniq } from './parts';
+import { BandView, TIPO_LABEL } from './perfis';
+import { brl0, brlC, nc, useFilters } from './views';
+
+export const SIT_CAL: Record<SitCal, string> = { baixo: 'Protege de menos', alto: 'Estoque além do necessário', item: 'Rever item a item', ok: 'Adequado', sem: 'Poucos dados' };
+const SITS: SitCal[] = ['baixo', 'alto', 'item', 'ok', 'sem'];
+const EXPL: Record<SitCal, string> = {
+  baixo: 'Menos itens protegidos do que a meta. A proposta aumenta a proteção.',
+  alto: 'A meta já é alcançada, mas uma combinação com menos estoque também a alcança.',
+  item: 'Nenhuma faixa dentro dos limites do método leva o grupo à meta, e os parâmetros atuais já estão perto do melhor. O caminho é tratar os itens fora da proteção: lote, lead time, DAF ou perfil próprio.',
+  ok: 'Alcança a meta com estoque próximo do mínimo.',
+  sem: 'Nenhum item do planejador tem histórico de consumo suficiente.',
+};
+const FORA = 50;
+const sinalR = (v: number) => (Math.abs(v) < 0.5 ? 'sem mudança' : `${v > 0 ? '+' : '−'}${brlC.format(Math.abs(v))}`);
+
+/** Resultado de uma carga ou recálculo ainda não publicado, para calibrar antes de definir a versão final. */
+let previa: { hoje: string; rows: AppRow[] } | null = null;
+export const setPrevia = (p: typeof previa) => { previa = p; };
+
+/** Calibração: simula o consumo real e propõe, por planejador, as faixas e os fatores de menor estoque que protegem o fluxo. */
+export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
+  const [usaPrev, setUsaPrev] = useState(!!previa);
+  const prev = usaPrev ? previa : null;
+  const ctx: Ctx = prev ? { ...c0, rows: prev.rows } : c0;
+  const f = useFilters('c.', ctx);
+  const padrao = metaDe(ctx.config);
+  const [teste, setTeste] = useState<MetaCal | null>(null);
+  const meta = teste ?? padrao;
+  const mudaMeta = (x: Partial<MetaCal>) => { setTeste({ ...meta, ...x }); setConf(false); };
+  const [sit, setSit0] = useState(() => remembered('c.sit'));
+  const setSit = (v: string) => { setSit0(v); remember('c.sit', v); };
+  const [aberto, setAberto] = useState('');
+  const [marc, setMarc] = useState<Set<string>>(new Set());
+  const [conf, setConf] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const todos = useMemo(() => calibraGrupos(ctx.rows, ctx.config, meta), [ctx.rows, ctx.config.base, ctx.config.matriz, meta.nivel, meta.itens, meta.escopo]);
+  const base = useMemo(() => todos.filter((g) => f.match({ ...g.rows[0], m: '', d: '' })), [todos, f.u, f.t, f.pl, ctx.meus]);
+  const res = useMemo(() => resumoCal(base), [base]);
+  const view = useMemo(() => base.filter((g) => has(sit, g.sit)).sort((a, b) => SITS.indexOf(a.sit) - SITS.indexOf(b.sit) || b.av.medio - a.av.medio), [base, sit]);
+
+  // Rodada anterior: mostra quem mudou de classe de variabilidade.
+  const hojeRef = prev?.hoje ?? ctx.runs.find((r) => r.id === ctx.runId)?.hoje ?? '';
+  const ant = ctx.runs.filter((r) => r.hoje < hojeRef).sort((a, b) => b.hoje.localeCompare(a.hoje))[0];
+  const [antes, setAntes] = useState<Map<string, AppRow> | null>(null);
+  useEffect(() => {
+    setAntes(null); if (!ant) return;
+    let on = true;
+    ctx.store.loadRun(ant.id).then((r) => on && setAntes(new Map(r.map((x) => [x.m, x]))), () => {});
+    return () => { on = false; };
+  }, [ant?.id]);
+  const mud = useMemo(() => new Map(antes ? base.map((g) => [g.key, mudancaVar(g.rows, antes, () => g.atual)]) : []), [antes, base]);
+
+  const t = useMemo(() => {
+    const o = { med: 0, itens: 0, p0: 0, p1: 0, e0: 0, e1: 0, est: 0, H: 0, L: 0, M: 0 };
+    for (const g of view) {
+      const n = aplicavel(g) ? g.ap! : g.av;
+      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados;
+      o.H += g.av.cl.H; o.M += g.av.cl.M; o.L += g.av.cl.L;
+    }
+    return o;
+  }, [view]);
+  const tm = [...mud].filter(([k]) => view.some((g) => g.key === k)).reduce((a, [, m]) => ({ s: a.s + m.subiram, d: a.d + m.desceram }), { s: 0, d: 0 });
+
+  const podem = view.filter(aplicavel);
+  const esc = podem.filter((g) => marc.has(g.key));
+  const marca = (k: string) => { const n = new Set(marc); if (n.has(k)) n.delete(k); else n.add(k); setMarc(n); setConf(false); };
+  const aplicar = async () => {
+    setBusy(true); setConf(false); setMsg('');
+    try {
+      await ctx.saveConfig('matriz', aplicaProposta(ctx.config.matriz, esc));
+      setMsg(`Faixas e fatores de ${nf0.format(esc.length)} ${esc.length === 1 ? 'planejador gravados' : 'planejadores gravados'} na matriz de perfis. Valem no próximo recálculo ou carga; a rodada publicada não muda.`);
+      setMarc(new Set());
+    } catch (e: any) { setMsg('Erro ao gravar: ' + e.message); } finally { setBusy(false); }
+  };
+  const salvaMeta = async () => {
+    setBusy(true);
+    try { await ctx.saveConfig('calib', [meta]); setTeste(null); setMsg('Meta salva. As próximas cargas são verificadas com ela.'); }
+    catch (e: any) { setMsg('Erro ao gravar: ' + e.message); } finally { setBusy(false); }
+  };
+  const difMeta = meta.nivel !== padrao.nivel || meta.itens !== padrao.itens || meta.escopo !== padrao.escopo;
+
+  if (!ctx.config.base.length) return <p class="empty">Os perfis de buffer ainda não foram cadastrados.</p>;
+  if (!ctx.rows.length) return <p class="empty">Nenhuma rodada publicada ainda. Faça a carga de dados primeiro.</p>;
+  return (
+    <section class="verde calib">
+      <p class="lead">A tela compara o vermelho que o consumo real de cada item exige com o vermelho que as faixas e os fatores do planejador dão.
+        A proposta é a combinação de <b>menor estoque médio</b> que protege a parcela de itens da meta, dentro dos limites do método.</p>
+      {previa && <div class="callout"><span>{prev ? <>Você está vendo a carga de {fd(previa.hoje)} como calculada no processo, <b>ainda sem publicar</b>.</> : <>Há um cálculo de {fd(previa.hoje)} no processo, ainda sem publicar.</>}</span>
+        <button type="button" class="sm" onClick={() => { setUsaPrev(!usaPrev); setMarc(new Set()); setAberto(''); }}>{prev ? 'Ver a rodada publicada' : 'Ver o cálculo do processo'}</button></div>}
+      <div class="filters">
+        <div><label class="l" for="cniv">Consumo atendido do estoque</label>
+          <select id="cniv" value={String(meta.nivel)} onChange={(e) => mudaMeta({ nivel: Number((e.target as HTMLSelectElement).value) })}>{NIVEIS.map((n) => <option value={String(n)}>{pct(n)}</option>)}</select></div>
+        <div><label class="l" for="cit">Itens protegidos (meta)</label>
+          <select id="cit" value={String(meta.itens)} onChange={(e) => mudaMeta({ itens: Number((e.target as HTMLSelectElement).value) })}>{[0.6, 0.7, 0.8, 0.9, 0.95].map((n) => <option value={String(n)}>{pct(n)}</option>)}</select></div>
+        <div><label class="l" for="cesc">Fatores que mudam</label>
+          <select id="cesc" value={meta.escopo} onChange={(e) => mudaMeta({ escopo: (e.target as HTMLSelectElement).value as MetaCal['escopo'] })}><option value="tudo">Todos os fatores</option><option value="var">Só variabilidade</option></select></div>
+        {f.plOpts.length > 0 && <Multi id="cpl" label="Planejador" value={f.pl} onChange={f.setPl} options={f.plOpts} all="Todos" />}
+        <Multi id="cu" label="Unidade" value={f.u} onChange={f.setU} options={uniq(ctx.rows, 'u')} all="Todas" />
+        <Multi id="ct" label="Desacoplamento" value={f.t} onChange={f.setT} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
+      </div>
+      {difMeta && <p class="note">Meta em teste, só nesta tela. {ctx.canPublish && <button type="button" class="link" disabled={busy} onClick={salvaMeta}>Usar como meta das próximas cargas</button>} <button type="button" class="link" onClick={() => setTeste(null)}>Voltar à meta salva</button></p>}
+      <div class="vals" role="group" aria-label="Resultado dos parâmetros atuais e da proposta">
+        <div class="vg"><h3>Itens protegidos</h3><div class="vrow">
+          <div><span>Hoje</span><b>{t.med ? pct(t.p0 / t.med) : '·'}</b><small>{nf0.format(t.p0)} de {nf0.format(t.med)} com histórico</small></div>
+          <div class="v-g"><span>Com a proposta</span><b>{t.med ? pct(t.p1 / t.med) : '·'}</b><small>{nf0.format(t.p1)} itens</small></div>
+        </div></div>
+        <div class="vg"><h3>Estoque médio do buffer</h3><div class="vrow">
+          <div><span>Hoje</span><b title={brl0.format(t.e0)}>{brlC.format(t.e0)}</b><small>vermelho + metade do verde</small></div>
+          <div class="v-g"><span>Com a proposta</span><b title={brl0.format(t.e1)}>{brlC.format(t.e1)}</b><small>{sinalR(t.e1 - t.e0)}</small></div>
+        </div></div>
+        <div class="vg"><h3>Variabilidade do consumo</h3><div class="vrow">
+          <div><span>Baixa · média · alta</span><b>{t.itens ? `${pct(t.L / t.itens)} · ${pct(t.M / t.itens)} · ${pct(t.H / t.itens)}` : '·'}</b><small>dos itens, nas faixas atuais</small></div>
+          <div><span>Mudaram de classe</span><b>{antes ? nf0.format(tm.s + tm.d) : '·'}</b><small>{antes ? `${nf0.format(tm.s)} subiram, ${nf0.format(tm.d)} desceram desde ${fd(ant!.hoje)}` : ant ? 'lendo a rodada anterior…' : 'sem rodada anterior'}</small></div>
+        </div></div>
+      </div>
+      <div class="kpis k5">
+        {SITS.map((k) => { const on = !!sit && sit !== NONE && selOf(sit).length === 1 && selOf(sit)[0] === k; return (
+          <button type="button" class={`kpi ${on ? 'sel' : ''} cs-${k}`} aria-pressed={on} title={EXPL[k]} onClick={() => setSit(on ? '' : joinSel([k]))}><b>{nf0.format(res[k])}</b><span>{SIT_CAL[k]}</span></button>); })}
+      </div>
+      {t.est > 0 && <p class="note">{t.est === t.med ? 'A necessidade de todos os itens' : `A necessidade de ${nf0.format(t.est)} itens`} está <b>estimada</b> pela média e pelo desvio do consumo. A partir da próxima carga com o consumo.xlsx, a tela repete o consumo dia a dia, em até 180 dias. A estimativa tende a pedir mais vermelho do que a repetição.</p>}
+
+      {ctx.canPublish && podem.length > 0 && <div class="impok simbar">
+        <label class="chk"><input type="checkbox" checked={esc.length === podem.length} onChange={() => { setMarc(esc.length === podem.length ? new Set() : new Set(podem.map((g) => g.key))); setConf(false); }} /> Marcar as {nf0.format(podem.length)} propostas em tela</label>
+        {esc.length > 0 && (conf ? <>
+          <span>Trocar as faixas e os fatores de <b>{nf0.format(esc.length)}</b> {esc.length === 1 ? 'planejador' : 'planejadores'} na matriz de perfis, para toda a equipe? Estoque médio: {sinalR(esc.reduce((a, g) => a + g.ap!.medio - g.av.medio, 0))}.</span>
+          <button type="button" class="primary" disabled={busy} onClick={aplicar}>Confirmar</button>
+          <button type="button" onClick={() => setConf(false)}>Cancelar</button>
+        </> : <button type="button" disabled={busy} onClick={() => setConf(true)}>{busy ? 'Gravando…' : `Aplicar ${nf0.format(esc.length)} no cadastro`}</button>)}
+      </div>}
+      <p class="note" role="status">{msg}</p>
+
+      <div class="scroll"><table class="plan fixo">
+        <colgroup><col style={{ width: '4%' }} /><col style={{ width: '22%' }} /><col style={{ width: '9%' }} /><col style={{ width: '17%' }} /><col style={{ width: '15%' }} /><col style={{ width: '17%' }} /><col style={{ width: '16%' }} /></colgroup>
+        <thead><tr><th><span class="sr">Marcar</span></th><th>Planejador</th><th class="n" title="Itens com histórico de consumo suficiente sobre o total">Itens</th><th>Variabilidade</th><th class="n" title="Itens cujo vermelho cobre o que o consumo exige: hoje e com a proposta">Protegidos</th><th class="n" title="Vermelho mais metade do verde, a custo: hoje e com a proposta">Estoque médio</th><th>Situação</th></tr></thead>
+        <tbody>
+          {view.map((g) => { const ap = aplicavel(g), on = aberto === g.key, m = mud.get(g.key); return <>
+            <tr key={g.key}>
+              <td>{ap && ctx.canPublish && <input type="checkbox" aria-label={`Marcar planejador ${g.pl}`} checked={marc.has(g.key)} onChange={() => marca(g.key)} />}</td>
+              <td><button type="button" class="link" aria-expanded={on} onClick={() => setAberto(on ? '' : g.key)}><b>{on ? '−' : '+'} {g.pl || 'sem planejador'}</b></button><div class="note">{g.u} · {TIPO_LABEL[g.t] ?? g.t}</div></td>
+              <td class="n">{nf0.format(g.av.medidos)}<div class="note">de {nf0.format(g.av.itens)}</div></td>
+              <td><Classes g={g} />{m && m.subiram + m.desceram > 0 && <div class="note">↑ {nf0.format(m.subiram)} · ↓ {nf0.format(m.desceram)} na classe</div>}</td>
+              <td class="n">{g.av.medidos ? pct(g.av.prot) : '·'}{ap && <> → <b>{pct(g.ap!.prot)}</b></>}</td>
+              <td class="n"><span title={brl0.format(g.av.medio)}>{brlC.format(g.av.medio)}</span>{ap && <> → <b title={brl0.format(g.ap!.medio)}>{brlC.format(g.ap!.medio)}</b><div class="note">{sinalR(g.ap!.medio - g.av.medio)}</div></>}</td>
+              <td><span class={`csit cs-${g.sit}`}>{SIT_CAL[g.sit]}</span>{ap && !g.atinge && <div class="note">a proposta melhora, mas não chega à meta</div>}</td>
+            </tr>
+            {on && <tr key={g.key + 'd'}><td colSpan={7}><Detalhe g={g} meta={meta} ctx={ctx} /></td></tr>}
+          </>; })}
+          {!view.length && <tr><td colSpan={7} class="empty">Nenhum planejador com esses filtros.</td></tr>}
+        </tbody>
+      </table></div>
+      <p class="note">Itens com faixas próprias na ficha ficam fora, porque não seguem o perfil do planejador. Só quem publica a carga aplica propostas; o ajuste manual continua em Governança › Cadastros.</p>
+    </section>
+  );
+}
+
+function Classes({ g }: { g: GrupoCal }) {
+  const n = g.av.itens || 1;
+  return <div class="cbar" role="img" aria-label={`Baixa ${pct(g.av.cl.L / n)}, média ${pct(g.av.cl.M / n)}, alta ${pct(g.av.cl.H / n)}`} title={`Baixa ${g.av.cl.L} · média ${g.av.cl.M} · alta ${g.av.cl.H}`}>
+    <span class="l" style={{ flex: g.av.cl.L }}>{g.av.cl.L / n >= 0.18 ? pct(g.av.cl.L / n) : ''}</span><span class="m" style={{ flex: g.av.cl.M }}>{g.av.cl.M / n >= 0.18 ? pct(g.av.cl.M / n) : ''}</span><span class="h" style={{ flex: g.av.cl.H }}>{g.av.cl.H / n >= 0.18 ? pct(g.av.cl.H / n) : ''}</span>
+  </div>;
+}
+
+function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
+  const ap = aplicavel(g);
+  const fora = useMemo(() => g.rows.map((r) => itemDoGrupo(r, g, meta.nivel)).filter((x) => (ap ? x.okP : x.okA) === false)
+    .sort((a, b) => (b.rn! - (ap ? b.rp! : b.ra)) * (b.r.pu || 0) - (a.rn! - (ap ? a.rp! : a.ra)) * (a.r.pu || 0)), [g, meta.nivel]);
+  return (
+    <div class="cdet">
+      <p>{EXPL[g.sit]}</p>
+      <div class="cfx"><h4>Parâmetros atuais</h4><BandView p={g.atual} /></div>
+      {ap && <div class="cfx"><h4>Proposta</h4><BandView p={g.prop!} ref0={g.atual} /></div>}
+      <ul class="note">
+        {ap && g.escala !== 'planejador' && <li>Com menos de 10 itens com histórico, a proposta usa os itens {g.escala === 'unidade' ? 'da unidade neste ponto' : 'de todas as unidades neste ponto'}.</li>}
+        {g.concentra >= 0.8 && g.av.itens >= 5 && <li>As faixas atuais de variabilidade põem {pct(g.concentra)} dos itens na mesma classe, então quase não separam itens estáveis de irregulares.</li>}
+        {g.aduCons != null && (g.aduCons < 0.8 || g.aduCons > 1.25) && <li>A ADU da carteira é {pct(g.aduCons)} do consumo médio real, a custo. Faixas e fatores não corrigem essa diferença; ela pede ajuste de ADU.</li>}
+      </ul>
+      {fora.length > 0 && <>
+        <h4>{nf0.format(fora.length)} {fora.length === 1 ? 'item fica' : 'itens ficam'} fora da proteção{ap ? ' mesmo com a proposta' : ''}</h4>
+        <table class="plan"><thead><tr><th>Item</th><th class="n">Variabilidade (CV)</th><th class="n">DLT</th><th class="n">Vermelho hoje</th>{ap && <th class="n">Na proposta</th>}<th class="n">O consumo exige</th></tr></thead>
+          <tbody>{fora.slice(0, FORA).map((x) => <tr key={x.r.m}>
+            <td><button type="button" class="link" onClick={() => ctx.open(x.r.m)}>{cod(x.r.m)}</button> <span class="note">{x.r.d}</span></td>
+            <td class="n">{nf.format(x.r.tx)}</td><td class="n">{nf.format(x.r.dlt)}</td><td class="n">{nc(x.ra)}</td>{ap && <td class="n">{nc(x.rp!)}</td>}<td class="n"><b>{nc(x.rn!)}</b></td>
+          </tr>)}</tbody></table>
+        {fora.length > FORA && <p class="note">Os {FORA} de maior falta em reais. Há mais {nf0.format(fora.length - FORA)}.</p>}
+      </>}
+    </div>
+  );
+}
