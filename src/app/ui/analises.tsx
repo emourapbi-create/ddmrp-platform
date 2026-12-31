@@ -82,7 +82,7 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
         : sub === 'historico' ? <Historico ctx={ctx} passa={passa} />
         : <Detalhe ctx={ctx} base={base} gruposDo={gruposDo} exportar={exportar} />}
       <p class="note">Valores = quantidade × custo unitário do SAP, item a item. Dias = valor ÷ consumo diário em valor (ADU × custo) do mesmo conjunto.
-        Segurança = vermelho; médio = vermelho + metade do verde; máximo = topo do verde. Banda do estoque físico: do vermelho (mínimo) até vermelho + verde (máximo), com o médio no centro.</p>
+        Faixa do estoque físico: segurança (mínimo) = vermelho; médio = vermelho + metade do verde; máximo = vermelho + verde.</p>
     </section>
   );
 }
@@ -128,7 +128,7 @@ function Linha({ label, a }: { label: string; a: Agg }) {
       <td class="n">{brlc.format(v.adu)}<small>por dia</small></td>
       <td class="n">{brlc.format(v.r)}<small>{dd(v.r, v.adu)}</small></td>
       <td class="n">{brlc.format(v.alvo)}<small>{dd(v.alvo, v.adu)}</small></td>
-      <td class="n">{brlc.format(v.tog)}<small>{dd(v.tog, v.adu)}</small></td>
+      <td class="n">{brlc.format(v.r + v.g)}<small>{dd(v.r + v.g, v.adu)}</small></td>
       <td class={`n fx fx-${f}`} title={f === 'ok' ? 'Dentro da faixa ideal' : f === 'acima' ? 'Acima da faixa ideal' : 'Abaixo do estoque mínimo (TOR)'}>
         {brlc.format(v.est)}<small>{dd(v.est, v.adu)} · {f === 'ok' ? 'na faixa' : f}</small>
       </td>
