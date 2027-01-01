@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, type FactorProfile } from '../src/engine';
-import { aplicaProposta, aplicavel, calibraGrupos, mudancaVar, necessidade, resumoCal, verifica } from '../src/app/calibra';
+import { aplicaProposta, aplicavel, calibraGrupos, mudancaVar, necessidade, ordenaCal, resumoCal, verifica } from '../src/app/calibra';
 import type { AppRow } from '../src/app/model';
 import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
 
@@ -58,6 +58,16 @@ describe('calibração por planejador', () => {
     const it0 = Array.from({ length: 30 }, (_, i) => ({ y: 100, g0: 20, dlt: 2 + i, cv: 0.1 + i / 15, k: 0.3 + i / 60 }));
     const p = calibrar(it0, pf, 0.7, 'tudo')!, a = avaliar(it0, p.perfil), at = avaliar(it0, pf);
     expect(p.atinge).toBe(true); expect(a.prot).toBeGreaterThanOrEqual(0.7); if (at.prot >= 0.7) expect(a.medio).toBeLessThanOrEqual(at.medio * 1.001);
+  });
+});
+
+describe('custo por planejador', () => {
+  it('soma o estoque físico a custo e ordena pela diferença da proposta, com quem não tem proposta no fim', () => {
+    const g = (pl: string, o: Partial<AppRow>) => grupo({ pl, est: 10, ...o }).map((r) => ({ ...r, m: pl + r.m }));
+    const gs = calibraGrupos([...g('OK', { np: undefined, nd: 2 }), ...g('MENOS', { np: [0.1, 0.1, 0.1, 0.1], tx: 1.5 }), ...g('MAIS', { np: [1.5, 1.5, 1.5, 1.5], tx: 1.5 })], cfg, meta);
+    expect(gs.map((x) => x.fisico)).toEqual([240, 240, 240]);
+    expect(ordenaCal(gs, 'dif', -1).map((x) => x.pl)).toEqual(['MAIS', 'MENOS', 'OK']);
+    expect(ordenaCal(gs, 'dif', 1).map((x) => x.pl)).toEqual(['MENOS', 'MAIS', 'OK']);
   });
 });
 

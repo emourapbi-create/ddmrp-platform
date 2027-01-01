@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { NIVEIS, tresFaixas } from '../../engine';
-import { aplicaProposta, aplicavel, calibraGrupos, itemDoGrupo, metaDe, mudancaVar, resumoCal, type GrupoCal, type SitCal } from '../calibra';
+import { aplicaProposta, aplicavel, calibraGrupos, difProposta, itemDoGrupo, metaDe, mudancaVar, ordenaCal, resumoCal, type GrupoCal, type OrdemCal, type SitCal } from '../calibra';
 import type { AppRow, MetaCal } from '../model';
 import type { Ctx } from './ctx';
 import { Multi, NONE, cod, fd, has, joinSel, nf, nf0, pct, remember, remembered, sel as selOf, uniq } from './parts';
@@ -44,7 +44,13 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
   const todos = useMemo(() => calibraGrupos(ctx.rows, ctx.config, meta), [ctx.rows, ctx.config.base, ctx.config.matriz, meta.nivel, meta.itens, meta.escopo]);
   const base = useMemo(() => todos.filter((g) => f.match({ ...g.rows[0], m: '', d: '' })), [todos, f.u, f.t, f.pl, ctx.meus]);
   const res = useMemo(() => resumoCal(base), [base]);
-  const view = useMemo(() => base.filter((g) => has(sit, g.sit)).sort((a, b) => SITS.indexOf(a.sit) - SITS.indexOf(b.sit) || b.av.medio - a.av.medio), [base, sit]);
+  const [ord, setOrd] = useState<[OrdemCal, number]>(['dif', -1]);
+  const view = useMemo(() => ordenaCal(base.filter((g) => has(sit, g.sit)), ord[0], ord[1]), [base, sit, ord]);
+  const th = (k: OrdemCal, label: string, n: boolean, title?: string) => (
+    <th class={n ? 'n' : ''} title={title} aria-sort={ord[0] === k ? (ord[1] > 0 ? 'ascending' : 'descending') : undefined}>
+      <button type="button" class="thb" onClick={() => setOrd([k, ord[0] === k ? -ord[1] : n ? -1 : 1])}>{label}{ord[0] === k ? (ord[1] > 0 ? ' ↑' : ' ↓') : ''}</button>
+    </th>
+  );
 
   // Rodada anterior: mostra quem mudou de classe de variabilidade.
   const hojeRef = prev?.hoje ?? ctx.runs.find((r) => r.id === ctx.runId)?.hoje ?? '';
@@ -59,10 +65,10 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
   const mud = useMemo(() => new Map(antes ? base.map((g) => [g.key, mudancaVar(g.rows, antes, () => g.atual)]) : []), [antes, base]);
 
   const t = useMemo(() => {
-    const o = { med: 0, itens: 0, p0: 0, p1: 0, e0: 0, e1: 0, est: 0, H: 0, L: 0, M: 0 };
+    const o = { med: 0, itens: 0, p0: 0, p1: 0, e0: 0, e1: 0, fis: 0, est: 0, H: 0, L: 0, M: 0 };
     for (const g of view) {
       const n = aplicavel(g) ? g.ap! : g.av;
-      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados;
+      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados; o.fis += g.fisico;
       o.H += g.av.cl.H; o.M += g.av.cl.M; o.L += g.av.cl.L;
     }
     return o;
@@ -112,9 +118,10 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
           <div><span>Hoje</span><b>{t.med ? pct(t.p0 / t.med) : '·'}</b><small>{nf0.format(t.p0)} de {nf0.format(t.med)} com histórico</small></div>
           <div class="v-g"><span>Com a proposta</span><b>{t.med ? pct(t.p1 / t.med) : '·'}</b><small>{nf0.format(t.p1)} itens</small></div>
         </div></div>
-        <div class="vg"><h3>Estoque médio do buffer</h3><div class="vrow">
-          <div><span>Hoje</span><b title={brl0.format(t.e0)}>{brlC.format(t.e0)}</b><small>vermelho + metade do verde</small></div>
-          <div class="v-g"><span>Com a proposta</span><b title={brl0.format(t.e1)}>{brlC.format(t.e1)}</b><small>{sinalR(t.e1 - t.e0)}</small></div>
+        <div class="vg"><h3>Estoque a custo</h3><div class="vrow">
+          <div class="v-x"><span>Físico</span><b title={brl0.format(t.fis)}>{brlC.format(t.fis)}</b><small>na data da rodada</small></div>
+          <div title="Vermelho mais metade do verde, a custo"><span>Projetado hoje</span><b title={brl0.format(t.e0)}>{brlC.format(t.e0)}</b><small>{sinalR(t.e0 - t.fis)} ante o físico</small></div>
+          <div class="v-g"><span>Com a proposta</span><b title={brl0.format(t.e1)}>{brlC.format(t.e1)}</b><small>{sinalR(t.e1 - t.e0)} ante hoje</small></div>
         </div></div>
         <div class="vg"><h3>Variabilidade do consumo</h3><div class="vrow">
           <div><span>Baixa · média · alta</span><b>{t.itens ? `${pct(t.L / t.itens)} · ${pct(t.M / t.itens)} · ${pct(t.H / t.itens)}` : '·'}</b><small>dos itens, nas faixas atuais</small></div>
@@ -138,8 +145,8 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
       <p class="note" role="status">{msg}</p>
 
       <div class="scroll"><table class="plan fixo">
-        <colgroup><col style={{ width: '4%' }} /><col style={{ width: '22%' }} /><col style={{ width: '9%' }} /><col style={{ width: '17%' }} /><col style={{ width: '15%' }} /><col style={{ width: '17%' }} /><col style={{ width: '16%' }} /></colgroup>
-        <thead><tr><th><span class="sr">Marcar</span></th><th>Planejador</th><th class="n" title="Itens com histórico de consumo suficiente sobre o total">Itens</th><th>Variabilidade</th><th class="n" title="Itens cujo vermelho cobre o que o consumo exige: hoje e com a proposta">Protegidos</th><th class="n" title="Vermelho mais metade do verde, a custo: hoje e com a proposta">Estoque médio</th><th>Situação</th></tr></thead>
+        <colgroup><col style={{ width: '4%' }} /><col style={{ width: '16%' }} /><col style={{ width: '7%' }} /><col style={{ width: '14%' }} /><col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col style={{ width: '16%' }} /><col style={{ width: '9%' }} /><col style={{ width: '13%' }} /></colgroup>
+        <thead><tr><th><span class="sr">Marcar</span></th>{th('pl', 'Planejador', false)}<th class="n" title="Itens com histórico de consumo suficiente sobre o total">Itens</th><th>Variabilidade</th>{th('prot', 'Protegidos', true, 'Itens cujo vermelho cobre o que o consumo exige: hoje e com a proposta')}{th('fisico', 'Físico', true, 'Estoque físico na data da rodada, a custo')}{th('medio', 'Médio projetado', true, 'Vermelho mais metade do verde, a custo: hoje e com a proposta')}{th('dif', 'Diferença', true, 'Médio projetado com a proposta menos o de hoje')}<th>Situação</th></tr></thead>
         <tbody>
           {view.map((g) => { const ap = aplicavel(g), on = aberto === g.key, m = mud.get(g.key); return <>
             <tr key={g.key}>
@@ -148,12 +155,14 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
               <td class="n">{nf0.format(g.av.medidos)}<div class="note">de {nf0.format(g.av.itens)}</div></td>
               <td><Classes g={g} />{m && m.subiram + m.desceram > 0 && <div class="note">↑ {nf0.format(m.subiram)} · ↓ {nf0.format(m.desceram)} na classe</div>}</td>
               <td class="n">{g.av.medidos ? pct(g.av.prot) : '·'}{ap && <> → <b>{pct(g.ap!.prot)}</b></>}</td>
-              <td class="n"><span title={brl0.format(g.av.medio)}>{brlC.format(g.av.medio)}</span>{ap && <> → <b title={brl0.format(g.ap!.medio)}>{brlC.format(g.ap!.medio)}</b><div class="note">{sinalR(g.ap!.medio - g.av.medio)}</div></>}</td>
+              <td class="n" title={brl0.format(g.fisico)}>{brlC.format(g.fisico)}</td>
+              <td class="n"><span title={brl0.format(g.av.medio)}>{brlC.format(g.av.medio)}</span>{ap && <> → <b title={brl0.format(g.ap!.medio)}>{brlC.format(g.ap!.medio)}</b></>}</td>
+              <td class="n">{ap ? <b title={brl0.format(difProposta(g)!)}>{sinalR(difProposta(g)!)}</b> : <span class="note">·</span>}</td>
               <td><span class={`csit cs-${g.sit}`}>{SIT_CAL[g.sit]}</span>{ap && !g.atinge && <div class="note">a proposta melhora, mas não chega à meta</div>}</td>
             </tr>
-            {on && <tr key={g.key + 'd'}><td colSpan={7}><Detalhe g={g} meta={meta} ctx={ctx} /></td></tr>}
+            {on && <tr key={g.key + 'd'}><td colSpan={9}><Detalhe g={g} meta={meta} ctx={ctx} /></td></tr>}
           </>; })}
-          {!view.length && <tr><td colSpan={7} class="empty">Nenhum planejador com esses filtros.</td></tr>}
+          {!view.length && <tr><td colSpan={9} class="empty">Nenhum planejador com esses filtros.</td></tr>}
         </tbody>
       </table></div>
       <p class="note">Itens com faixas próprias na ficha ficam fora, porque não seguem o perfil do planejador. Só quem publica a carga aplica propostas; o ajuste manual continua em Governança › Cadastros.</p>

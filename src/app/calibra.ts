@@ -42,6 +42,8 @@ export interface GrupoCal {
   /** ADU da rodada (sem DAF) ÷ consumo médio real, em valor; null sem consumo. */
   aduCons: number | null;
   estimados: number;
+  /** Estoque físico da rodada, a custo. */
+  fisico: number;
 }
 
 const itemCal = (r: AppRow, nivel: number): ItemCal => {
@@ -86,6 +88,7 @@ export function calibraGrupos(rows: AppRow[], cfg: Pick<Config, 'base' | 'matriz
       key, u, t, pl, rows: rs, atual, av, prop: p?.perfil ?? null, ap, atinge, escala, sit: situacao(av, ap, atinge, meta.itens),
       concentra: Math.max(av.cl.L, av.cl.M, av.cl.H) / rs.length, aduCons: cons > 0 ? adu / cons : null,
       estimados: rs.filter((r) => necessidade(r, meta.nivel)?.fonte === 'estimado').length,
+      fisico: rs.reduce((a, r) => a + r.est * (r.pu > 0 ? r.pu : 0), 0),
     });
   }
   return out;
@@ -118,6 +121,19 @@ export type { Escopo };
 
 /** Só há o que aplicar quando o parâmetro protege de menos ou guarda estoque demais. */
 export const aplicavel = (g: GrupoCal) => !!g.prop && (g.sit === 'baixo' || g.sit === 'alto');
+
+/** Quanto a proposta muda o estoque médio projetado, em R$; null = sem proposta a aplicar. */
+export const difProposta = (g: GrupoCal) => (aplicavel(g) ? g.ap!.medio - g.av.medio : null);
+export type OrdemCal = 'dif' | 'fisico' | 'medio' | 'prot' | 'pl';
+/** Ordena os planejadores; quem não tem proposta fica no fim quando a ordem é pela diferença. */
+export function ordenaCal(l: GrupoCal[], k: OrdemCal, d: number): GrupoCal[] {
+  const v = (g: GrupoCal) => (k === 'dif' ? difProposta(g) : k === 'fisico' ? g.fisico : k === 'medio' ? g.av.medio : k === 'prot' ? (g.av.medidos ? g.av.prot : null) : g.pl);
+  return [...l].sort((a, b) => {
+    const x = v(a), y = v(b);
+    if (x == null || y == null) return x == null && y == null ? b.av.medio - a.av.medio : x == null ? 1 : -1;
+    return (typeof x === 'number' ? x - (y as number) : x.localeCompare(String(y))) * d || b.av.medio - a.av.medio;
+  });
+}
 
 export interface MudancaVar { comparados: number; subiram: number; desceram: number }
 /** Itens que trocaram de classe de variabilidade desde a rodada anterior, com as faixas atuais e só pelo consumo real. */
