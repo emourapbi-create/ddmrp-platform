@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { NIVEIS, tresFaixas } from '../../engine';
-import { aplicaProposta, aplicavel, calibraGrupos, difProposta, itemDoGrupo, metaDe, mudancaVar, ordenaCal, resumoCal, type GrupoCal, type OrdemCal, type SitCal } from '../calibra';
+import { tresFaixas } from '../../engine';
+import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, difProposta, itemDoGrupo, lerPct, metaDe, mudancaVar, ordenaCal, resumoCal, type GrupoCal, type OrdemCal, type SitCal } from '../calibra';
 import type { AppRow, MetaCal } from '../model';
 import type { Ctx } from './ctx';
 import { Multi, NONE, cod, fd, has, joinSel, nf, nf0, pct, remember, remembered, sel as selOf, uniq } from './parts';
@@ -17,6 +17,7 @@ const EXPL: Record<SitCal, string> = {
   sem: 'Nenhum item do planejador tem histórico de consumo suficiente.',
 };
 const FORA = 50;
+const pctN = (x: number) => nf.format(x * 100);
 const sinalR = (v: number) => (Math.abs(v) < 0.5 ? 'sem mudança' : `${v > 0 ? '+' : '−'}${brlC.format(Math.abs(v))}`);
 
 /** Resultado de uma carga ou recálculo ainda não publicado, para calibrar antes de definir a versão final. */
@@ -32,7 +33,18 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
   const padrao = metaDe(ctx.config);
   const [teste, setTeste] = useState<MetaCal | null>(null);
   const meta = teste ?? padrao;
-  const mudaMeta = (x: Partial<MetaCal>) => { setTeste({ ...meta, ...x }); setConf(false); };
+  const [calc, setCalc] = useState(false);
+  const [erroMeta, setErroMeta] = useState('');
+  /** O cálculo leva um ou dois segundos: mostra o aviso antes de começar. */
+  const mudaMeta = (x: Partial<MetaCal>) => { setMsg(''); setConf(false); setCalc(true); setTimeout(() => { setTeste({ ...meta, ...x }); setCalc(false); }, 30); };
+  const campoMeta = (id: string, label: string, k: 'nivel' | 'itens', dica: string) => (
+    <div><label class="l" for={id}>{label}</label>
+      <div class="pctin"><input id={id} inputMode="decimal" title={dica} value={pctN(meta[k])}
+        onChange={(e) => { const el = e.target as HTMLInputElement, n = lerPct(el.value, LIM_META[k]);
+          if (Number.isNaN(n)) { setErroMeta(`Valor inválido: "${el.value}". Informe de ${pctN(LIM_META[k][0])} a ${pctN(LIM_META[k][1])}%.`); el.value = pctN(meta[k]); return; }
+          setErroMeta(''); el.value = pctN(n); if (n !== meta[k]) mudaMeta({ [k]: n }); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} /><span>%</span></div></div>
+  );
   const [sit, setSit0] = useState(() => remembered('c.sit'));
   const setSit = (v: string) => { setSit0(v); remember('c.sit', v); };
   const [aberto, setAberto] = useState('');
@@ -41,7 +53,9 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
-  const todos = useMemo(() => calibraGrupos(ctx.rows, ctx.config, meta), [ctx.rows, ctx.config.base, ctx.config.matriz, meta.nivel, meta.itens, meta.escopo]);
+  const cache = useMemo(() => new Map<string, GrupoCal[]>(), [ctx.rows, ctx.config.base, ctx.config.matriz]);
+  const calibra = (m: MetaCal) => { const k = `${m.nivel}|${m.itens}|${m.escopo}`; if (!cache.has(k)) cache.set(k, calibraGrupos(ctx.rows, ctx.config, m)); return cache.get(k)!; };
+  const todos = calibra(meta);
   const base = useMemo(() => todos.filter((g) => f.match({ ...g.rows[0], m: '', d: '' })), [todos, f.u, f.t, f.pl, ctx.meus]);
   const res = useMemo(() => resumoCal(base), [base]);
   const [ord, setOrd] = useState<[OrdemCal, number]>(['dif', -1]);
@@ -93,6 +107,10 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
   };
   const difMeta = meta.nivel !== padrao.nivel || meta.itens !== padrao.itens || meta.escopo !== padrao.escopo;
 
+  // Mesmos filtros de unidade, ponto e planejador, com a meta salva: quanto a meta em teste muda o estoque.
+  const salvo = difMeta ? calibra(padrao).filter((g) => f.match({ ...g.rows[0], m: '', d: '' })).reduce((a, g) => a + (aplicavel(g) ? g.ap! : g.av).medio, 0) : 0;
+  const emTeste = difMeta ? base.reduce((a, g) => a + (aplicavel(g) ? g.ap! : g.av).medio, 0) : 0;
+
   if (!ctx.config.base.length) return <p class="empty">Os perfis de buffer ainda não foram cadastrados.</p>;
   if (!ctx.rows.length) return <p class="empty">Nenhuma rodada publicada ainda. Faça a carga de dados primeiro.</p>;
   return (
@@ -102,17 +120,17 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
       {previa && <div class="callout"><span>{prev ? <>Você está vendo a carga de {fd(previa.hoje)} como calculada no processo, <b>ainda sem publicar</b>.</> : <>Há um cálculo de {fd(previa.hoje)} no processo, ainda sem publicar.</>}</span>
         <button type="button" class="sm" onClick={() => { setUsaPrev(!usaPrev); setMarc(new Set()); setAberto(''); }}>{prev ? 'Ver a rodada publicada' : 'Ver o cálculo do processo'}</button></div>}
       <div class="filters">
-        <div><label class="l" for="cniv">Consumo atendido do estoque</label>
-          <select id="cniv" value={String(meta.nivel)} onChange={(e) => mudaMeta({ nivel: Number((e.target as HTMLSelectElement).value) })}>{NIVEIS.map((n) => <option value={String(n)}>{pct(n)}</option>)}</select></div>
-        <div><label class="l" for="cit">Itens protegidos (meta)</label>
-          <select id="cit" value={String(meta.itens)} onChange={(e) => mudaMeta({ itens: Number((e.target as HTMLSelectElement).value) })}>{[0.6, 0.7, 0.8, 0.9, 0.95].map((n) => <option value={String(n)}>{pct(n)}</option>)}</select></div>
+        {campoMeta('cniv', 'Consumo atendido', 'nivel', 'Parcela do consumo do item atendida direto do estoque, de 50 a 99%')}
+        {campoMeta('cit', 'Itens protegidos', 'itens', 'Parcela dos itens de cada planejador que deve alcançar o consumo atendido, de 10 a 100%')}
         <div><label class="l" for="cesc">Fatores que mudam</label>
           <select id="cesc" value={meta.escopo} onChange={(e) => mudaMeta({ escopo: (e.target as HTMLSelectElement).value as MetaCal['escopo'] })}><option value="tudo">Todos os fatores</option><option value="var">Só variabilidade</option></select></div>
         {f.plOpts.length > 0 && <Multi id="cpl" label="Planejador" value={f.pl} onChange={f.setPl} options={f.plOpts} all="Todos" />}
         <Multi id="cu" label="Unidade" value={f.u} onChange={f.setU} options={uniq(ctx.rows, 'u')} all="Todas" />
         <Multi id="ct" label="Desacoplamento" value={f.t} onChange={f.setT} options={uniq(ctx.rows, 't').map(([v]) => [v, TIPO_LABEL[v] ?? v])} all="Todos" />
       </div>
-      {difMeta && <p class="note">Meta em teste, só nesta tela. {ctx.canPublish && <button type="button" class="link" disabled={busy} onClick={salvaMeta}>Usar como meta das próximas cargas</button>} <button type="button" class="link" onClick={() => setTeste(null)}>Voltar à meta salva</button></p>}
+      {erroMeta && <p class="warn" role="alert">{erroMeta}</p>}
+      {calc ? <p class="note" role="status">Calculando com a nova meta…</p> : difMeta ? <p class="note" role="status"><b>Simulação, só nesta tela.</b> O estoque médio da proposta fica em {brlC.format(emTeste)}, contra {brlC.format(salvo)} com a meta salva ({pctN(padrao.nivel)}% do consumo em {pctN(padrao.itens)}% dos itens{padrao.escopo === 'var' ? ', só variabilidade' : ''}). {ctx.canPublish && <button type="button" class="link" disabled={busy} onClick={salvaMeta}>Salvar como meta das próximas cargas</button>} <button type="button" class="link" onClick={() => setTeste(null)}>Voltar à meta salva</button></p>
+        : <p class="note">Meta: {pctN(meta.nivel)}% do consumo atendido direto do estoque em {pctN(meta.itens)}% dos itens de cada planejador. Digite outros percentuais para simular.</p>}
       <div class="vals" role="group" aria-label="Resultado dos parâmetros atuais e da proposta">
         <div class="vg"><h3>Itens protegidos</h3><div class="vrow">
           <div><span>Hoje</span><b>{t.med ? pct(t.p0 / t.med) : '·'}</b><small>{nf0.format(t.p0)} de {nf0.format(t.med)} com histórico</small></div>
@@ -137,7 +155,7 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
       {ctx.canPublish && podem.length > 0 && <div class="impok simbar">
         <label class="chk"><input type="checkbox" checked={esc.length === podem.length} onChange={() => { setMarc(esc.length === podem.length ? new Set() : new Set(podem.map((g) => g.key))); setConf(false); }} /> Marcar as {nf0.format(podem.length)} propostas em tela</label>
         {esc.length > 0 && (conf ? <>
-          <span>Trocar as faixas e os fatores de <b>{nf0.format(esc.length)}</b> {esc.length === 1 ? 'planejador' : 'planejadores'} na matriz de perfis, para toda a equipe? Estoque médio: {sinalR(esc.reduce((a, g) => a + g.ap!.medio - g.av.medio, 0))}.</span>
+          <span>Trocar as faixas e os fatores de <b>{nf0.format(esc.length)}</b> {esc.length === 1 ? 'planejador' : 'planejadores'} na matriz de perfis, para toda a equipe, com a meta de {pctN(meta.nivel)}% do consumo em {pctN(meta.itens)}% dos itens? Estoque médio: {sinalR(esc.reduce((a, g) => a + g.ap!.medio - g.av.medio, 0))}.</span>
           <button type="button" class="primary" disabled={busy} onClick={aplicar}>Confirmar</button>
           <button type="button" onClick={() => setConf(false)}>Cancelar</button>
         </> : <button type="button" disabled={busy} onClick={() => setConf(true)}>{busy ? 'Gravando…' : `Aplicar ${nf0.format(esc.length)} no cadastro`}</button>)}

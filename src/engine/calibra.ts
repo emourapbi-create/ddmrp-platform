@@ -10,8 +10,8 @@
  */
 import type { FactorProfile } from './master';
 
-/** Níveis de atendimento com necessidade calculada: parcela do consumo atendida direto do estoque. */
-export const NIVEIS = [0.9, 0.95, 0.98, 0.99] as const;
+/** Níveis de atendimento com necessidade guardada por item: parcela do consumo atendida direto do estoque. Entre eles, interpola. */
+export const NIVEIS: readonly number[] = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.98, 0.99];
 /** Maior vermelho ÷ amarelo testado; acima disso o item não se resolve com faixa de buffer. */
 export const K_MAX = 8;
 /** Mínimo de dias com consumo para o histórico valer. */
@@ -61,18 +61,26 @@ function Phi(x: number): number {
   return x >= 0 ? 1 - p : p;
 }
 /** Estimativa só com média e desvio diários (consumo diário não guardado): falta esperada por ciclo na curva normal. */
-export function necessidadeEstimada(c: Consumo): number[] {
+export function necessidadeEstimada(c: Consumo, niveis: readonly number[] = NIVEIS): number[] {
   const Y = c.media * c.dlt, sL = c.desvio * Math.sqrt(c.dlt);
-  if (!(Y > 0)) return NIVEIS.map(() => 0);
+  if (!(Y > 0)) return niveis.map(() => 0);
   // O fluxo passa do topo do amarelo aos saltos: em média, quanto ele já caiu quando a ordem sai.
   const salto = (c.desvio ** 2 + c.media ** 2) / (2 * c.media), Q = c.verde + salto;
-  return NIVEIS.map((p) => {
+  return niveis.map((p) => {
     if (!(sL > 0)) return Math.min(K_MAX, salto / Y);
     const alvo = (1 - p) * Q / sL;
     let lo = -8, hi = 8;
     for (let i = 0; i < 40; i++) { const z = (lo + hi) / 2; if (phi(z) - z * (1 - Phi(z)) > alvo) lo = z; else hi = z; }
     return Math.min(K_MAX, Math.max(0, (salto + lo * sL) / Y));
   });
+}
+
+/** Necessidade num nível qualquer, entre os níveis guardados: linha reta entre os vizinhos, que erra para mais quando a curva sobe cada vez mais rápido. */
+export function noNivel(ks: readonly number[], nivel: number): number {
+  const p = Math.min(NIVEIS[NIVEIS.length - 1], Math.max(NIVEIS[0], nivel));
+  const j = NIVEIS.findIndex((n) => n >= p - 1e-9);
+  if (j === 0 || Math.abs(NIVEIS[j] - p) < 1e-9) return ks[j];
+  return ks[j - 1] + (ks[j] - ks[j - 1]) * (p - NIVEIS[j - 1]) / (NIVEIS[j] - NIVEIS[j - 1]);
 }
 
 /** Item para calibrar, em R$: amarelo, verde sem o critério de lead time, DLT, taxa de variabilidade e necessidade (null = sem histórico). */

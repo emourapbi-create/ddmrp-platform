@@ -3,13 +3,21 @@
  * compara o cadastro atual com a proposta de menor estoque que alcança a meta de proteção e diz se os parâmetros servem.
  */
 import {
-  MIN_DIAS_CONSUMO, NIVEIS, avaliar, calibrar, classeVar, matrixKey, necessidadeEstimada, razaoVermelho, resolveProfile,
+  MIN_DIAS_CONSUMO, avaliar, calibrar, classeVar, matrixKey, necessidadeEstimada, noNivel, razaoVermelho, resolveProfile,
   type Avaliacao, type Escopo, type FactorProfile, type GroupProfile, type ItemCal, type MatrixProfile,
 } from '../engine';
 import type { AppRow, Config, MetaCal } from './model';
+import { lerNumero } from './verde';
 
-/** Padrão: 90% do consumo atendido direto do estoque em 80% dos itens, mexendo em lead time e variabilidade. */
-export const META_PADRAO: MetaCal = { nivel: 0.9, itens: 0.8, escopo: 'tudo' };
+/** Padrão (Eduardo, 01/01/2027): 80% do consumo atendido direto do estoque em 80% dos itens, mexendo em lead time e variabilidade. */
+export const META_PADRAO: MetaCal = { nivel: 0.8, itens: 0.8, escopo: 'tudo' };
+/** Percentuais aceitos na meta informada. */
+export const LIM_META = { nivel: [0.5, 0.99], itens: [0.1, 1] } as const;
+/** Lê um percentual digitado (80, 82,5, 80%) e devolve a fração, ou NaN se não for número ou sair dos limites. */
+export function lerPct(s: string, [min, max]: readonly [number, number]): number {
+  const n = lerNumero(s.replace('%', '')) / 100;
+  return n >= min - 1e-9 && n <= max + 1e-9 ? Math.round(n * 1000) / 1000 : NaN;
+}
 export const metaDe = (c: Pick<Config, 'calib'>): MetaCal => c.calib?.[0] ?? META_PADRAO;
 /** Itens com histórico para calibrar o planejador sozinho; com menos, usa os itens da unidade × ponto (ou do ponto). */
 export const MIN_ITENS = 10;
@@ -20,13 +28,12 @@ const CV_MAX_EST = Math.sqrt(90 / MIN_DIAS_CONSUMO - 1);
 
 /** Necessidade do item (vermelho ÷ amarelo) no nível da meta; null = sem histórico suficiente. */
 export function necessidade(r: AppRow, nivel: number): { k: number; fonte: 'diario' | 'estimado' } | null {
-  const i = NIVEIS.findIndex((n) => Math.abs(n - nivel) < 1e-9);
-  if (i < 0 || r.err || !(r.toy > r.tor)) return null;
-  if (r.np) return { k: r.np[i], fonte: r.ne ? 'estimado' : 'diario' };
+  if (r.err || !(r.toy > r.tor)) return null;
+  if (r.np) return { k: noNivel(r.np, nivel), fonte: r.ne ? 'estimado' : 'diario' };
   if (r.nd != null) return null; // há consumo diário, mas com poucos dias de consumo
   if (r.vo !== 'c' || !r.cm || !(r.cm[0] > 0) || r.tx > CV_MAX_EST) return null;
   const c = r.td === 'UTIL' ? 7 / 5 : 1;
-  return { k: necessidadeEstimada({ media: r.cm[0], desvio: r.cm[1], dlt: r.dlt * c, verde: Math.max(r.moq, r.cm[0] * c * r.cd) })[i], fonte: 'estimado' };
+  return { k: necessidadeEstimada({ media: r.cm[0], desvio: r.cm[1], dlt: r.dlt * c, verde: Math.max(r.moq, r.cm[0] * c * r.cd) }, [nivel])[0], fonte: 'estimado' };
 }
 
 export type SitCal = 'baixo' | 'alto' | 'item' | 'ok' | 'sem';

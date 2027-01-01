@@ -1,23 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, type FactorProfile } from '../src/engine';
-import { aplicaProposta, aplicavel, calibraGrupos, mudancaVar, necessidade, ordenaCal, resumoCal, verifica } from '../src/app/calibra';
+import { NIVEIS, atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, noNivel, type FactorProfile } from '../src/engine';
+import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, lerPct, metaDe, mudancaVar, necessidade, ordenaCal, resumoCal, verifica } from '../src/app/calibra';
 import type { AppRow } from '../src/app/model';
 import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
 
 const pf: FactorProfile = { dltLimInf: 5, dltLimSup: 20, dltS: 0.7, dltM: 0.5, dltL: 0.3, varLimInf: 0.3, varLimSup: 0.7, varL: 0.3, varM: 0.5, varH: 0.7 };
 const cfg = { base: [{ unidade: 'A', tipoMaterial: 'MANUFATURADO', ...pf }], matriz: [], calib: [] } as any;
 const meta = { nivel: 0.9, itens: 0.8, escopo: 'tudo' as const };
+/** Necessidade em 90, 95, 98 e 99%; abaixo de 90%, a mesma de 90%. */
+const np4 = (a: number, b: number, c: number, d: number) => [a, a, a, a, a, a, b, c, d];
 const row = (m: string, o: Partial<AppRow> = {}): AppRow => ({ m, d: '', u: 'A', t: 'MANUFATURADO', pl: '505', po: 'unidade', adu: 10, daf: 1, dlt: 10, td: 'CORRIDO', tor: 65, toy: 165, tog: 265,
-  moq: 0, cd: 5, pu: 2, tx: 0.2, vo: 'c', cm: [10, 2], err: '', np: [0.4, 0.5, 0.6, 0.7], nd: 60, ...o }) as AppRow;
+  moq: 0, cd: 5, pu: 2, tx: 0.2, vo: 'c', cm: [10, 2], err: '', np: np4(0.4, 0.5, 0.6, 0.7), nd: 60, ...o }) as AppRow;
 const grupo = (o: Partial<AppRow>, n = 12) => Array.from({ length: n }, (_, i) => row(`M${i}`, o));
 
 describe('necessidade de vermelho pelo consumo', () => {
   const liso = Array(180).fill(10), pico = liso.map((_, i) => (i % 45 === 40 ? 450 : 0));
   it('cresce com o nível e com a irregularidade, e cada nível é alcançado na repetição', () => {
     const a = necessidadeDiaria(liso, 10, 50), b = necessidadeDiaria(pico, 10, 50);
-    expect(b[1]).toBeGreaterThan(a[1]);
-    for (const k of [a, b]) for (let i = 1; i < 4; i++) expect(k[i]).toBeGreaterThanOrEqual(k[i - 1]);
-    [0.9, 0.95, 0.98, 0.99].forEach((p, i) => expect(atendimento(pico, 10, b[i] * 100, 100, 50)).toBeGreaterThanOrEqual(p));
+    expect(b[6]).toBeGreaterThan(a[6]);
+    for (const k of [a, b]) for (let i = 1; i < k.length; i++) expect(k[i]).toBeGreaterThanOrEqual(k[i - 1]);
+    NIVEIS.forEach((p, i) => expect(atendimento(pico, 10, b[i] * 100, 100, 50)).toBeGreaterThanOrEqual(p));
   });
   it('a estimativa também cresce com o desvio', () => {
     const e = (desvio: number) => necessidadeEstimada({ media: 10, desvio, dlt: 10, verde: 50 })[1];
@@ -27,16 +29,16 @@ describe('necessidade de vermelho pelo consumo', () => {
 
 describe('calibração por planejador', () => {
   it('protege de menos: propõe faixas do método que chegam à meta', () => {
-    const [g] = calibraGrupos(grupo({ np: [1.2, 1.3, 1.4, 1.5], tx: 1.5 }), cfg, meta);
+    const [g] = calibraGrupos(grupo({ np: np4(1.2, 1.3, 1.4, 1.5), tx: 1.5 }), cfg, meta);
     expect(g.sit).toBe('baixo'); expect(g.av.prot).toBe(0); expect(g.ap!.prot).toBe(1); expect(aplicavel(g)).toBe(true);
     expect(g.prop!.varH).toBeLessThanOrEqual(1); expect(g.prop!.dltS).toBeLessThanOrEqual(1);
   });
   it('estoque além do necessário: propõe menos estoque sem perder a meta', () => {
-    const [g] = calibraGrupos(grupo({ np: [0.1, 0.1, 0.1, 0.1], tx: 1.5 }), cfg, meta);
+    const [g] = calibraGrupos(grupo({ np: np4(0.1, 0.1, 0.1, 0.1), tx: 1.5 }), cfg, meta);
     expect(g.sit).toBe('alto'); expect(g.ap!.medio).toBeLessThan(g.av.medio); expect(g.ap!.prot).toBeGreaterThanOrEqual(0.8);
   });
   it('depois de aplicada, a proposta fica adequada e os outros planejadores não mudam', () => {
-    const rows = [...grupo({ np: [1.2, 1.3, 1.4, 1.5], tx: 1.5 }), ...grupo({ pl: '506' }).map((r) => ({ ...r, m: 'X' + r.m }))];
+    const rows = [...grupo({ np: np4(1.2, 1.3, 1.4, 1.5), tx: 1.5 }), ...grupo({ pl: '506' }).map((r) => ({ ...r, m: 'X' + r.m }))];
     const outro = { unidade: 'A', tipoMaterial: 'MANUFATURADO', planejador: '506', ...pf };
     const gs = calibraGrupos(rows, { ...cfg, matriz: [outro] }, meta);
     const matriz = aplicaProposta([outro], gs.filter((g) => g.pl === '505'));
@@ -44,7 +46,7 @@ describe('calibração por planejador', () => {
     expect(calibraGrupos(rows, { ...cfg, matriz }, meta).find((g) => g.pl === '505')!.sit).toBe('ok');
   });
   it('meta impossível vira revisão item a item ou proposta que não atinge; sem histórico, poucos dados', () => {
-    const [g] = calibraGrupos(grupo({ np: [8, 8, 8, 8] }), cfg, meta);
+    const [g] = calibraGrupos(grupo({ np: np4(8, 8, 8, 8) }), cfg, meta);
     expect(g.atinge).toBe(false); expect(g.sit).toBe('item');
     expect(calibraGrupos(grupo({ np: undefined, nd: 2 }), cfg, meta)[0].sit).toBe('sem');
   });
@@ -61,10 +63,27 @@ describe('calibração por planejador', () => {
   });
 });
 
+describe('meta informada', () => {
+  it('padrão é 80% do consumo em 80% dos itens; a meta salva vale no lugar dele', () => {
+    expect(metaDe({ calib: [] })).toEqual({ nivel: 0.8, itens: 0.8, escopo: 'tudo' });
+    expect(metaDe({ calib: [{ nivel: 0.875, itens: 0.7, escopo: 'var' }] }).nivel).toBe(0.875);
+  });
+  it('lê o percentual digitado e recusa o que sai dos limites', () => {
+    expect([lerPct('80', LIM_META.nivel), lerPct('82,5%', LIM_META.nivel), lerPct('100', LIM_META.itens)]).toEqual([0.8, 0.825, 1]);
+    for (const x of ['', 'abc', '0,8', '100', '-80']) expect(lerPct(x, LIM_META.nivel)).toBeNaN();
+  });
+  it('nível fora da grade fica entre os vizinhos e cresce com a meta', () => {
+    const ks = necessidadeEstimada({ media: 10, desvio: 20, dlt: 10, verde: 50 }), exato = necessidadeEstimada({ media: 10, desvio: 20, dlt: 10, verde: 50 }, [0.875])[0];
+    expect(noNivel(ks, 0.9)).toBe(ks[5]); expect(noNivel(ks, 0.875)).toBeGreaterThan(ks[4]); expect(noNivel(ks, 0.875)).toBeLessThan(ks[5]);
+    expect(Math.abs(noNivel(ks, 0.875) - exato)).toBeLessThan(0.02);
+    expect(necessidade(row('A', { np: undefined, nd: undefined }), 0.825)!.k).toBeLessThan(necessidade(row('A', { np: undefined, nd: undefined }), 0.95)!.k);
+  });
+});
+
 describe('custo por planejador', () => {
   it('soma o estoque físico a custo e ordena pela diferença da proposta, com quem não tem proposta no fim', () => {
     const g = (pl: string, o: Partial<AppRow>) => grupo({ pl, est: 10, ...o }).map((r) => ({ ...r, m: pl + r.m }));
-    const gs = calibraGrupos([...g('OK', { np: undefined, nd: 2 }), ...g('MENOS', { np: [0.1, 0.1, 0.1, 0.1], tx: 1.5 }), ...g('MAIS', { np: [1.5, 1.5, 1.5, 1.5], tx: 1.5 })], cfg, meta);
+    const gs = calibraGrupos([...g('OK', { np: undefined, nd: 2 }), ...g('MENOS', { np: np4(0.1, 0.1, 0.1, 0.1), tx: 1.5 }), ...g('MAIS', { np: np4(1.5, 1.5, 1.5, 1.5), tx: 1.5 })], cfg, meta);
     expect(gs.map((x) => x.fisico)).toEqual([240, 240, 240]);
     expect(ordenaCal(gs, 'dif', -1).map((x) => x.pl)).toEqual(['MAIS', 'MENOS', 'OK']);
     expect(ordenaCal(gs, 'dif', 1).map((x) => x.pl)).toEqual(['MENOS', 'MAIS', 'OK']);
@@ -116,7 +135,7 @@ describe('verificação a cada carga', () => {
     expect({ janela: v.janela, cd: v.itens[0].cd, cons: v.itens[0].cons }).toEqual({ janela: 120, cd: b.itens[0].cd, cons: b.itens[0].cons });
     const par: any = { ajustes: [aj], grupos: [], daf: new Map(), bloqueados: new Set(), master: { base: ['MATERIA-PRIMA', 'MANUFATURADO', 'TERCERIZADO', 'PRODUTO-PRONTO', 'CONSUMIVEL'].map((tipoMaterial) => ({ unidade: 'A', tipoMaterial, ...pf })), matriz: [], itens: new Map() } };
     const n = computeBase(v, par)[0].necessidade!;
-    expect(n).toMatchObject({ dias: 60, estimado: false }); expect(n.k![0]).toBeGreaterThan(0);
+    expect(n).toMatchObject({ dias: 60, estimado: false }); expect(n.k!.at(-1)).toBeGreaterThan(0);
     const antiga = unpackBase(b.hoje, packBase(b).map((r) => r.slice(0, 21)));
     expect(antiga.janela).toBeUndefined(); expect(computeBase(antiga, par)[0].necessidade).toBeUndefined();
   });
