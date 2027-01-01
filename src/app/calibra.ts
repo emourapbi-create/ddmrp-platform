@@ -77,7 +77,7 @@ export function calibraGrupos(rows: AppRow[], cfg: Pick<Config, 'base' | 'matriz
     if (!atual) continue;
     const itens = rs.map((r) => cal.get(r.m)!);
     const [escala, fonte] = med(itens) >= MIN_ITENS ? ['planejador', itens] as const : med(ut.get(`${u}|${t}`)!) >= MIN_ITENS ? ['unidade', ut.get(`${u}|${t}`)!] as const : ['ponto', pt.get(t)!] as const;
-    const p = med(itens) ? calibrar(fonte, atual, meta.itens, meta.escopo) : null;
+    const p = med(itens) ? calibrar(fonte, atual, meta.itens, meta.escopo, itens.map((i) => i.dlt)) : null;
     const av = avaliar(itens, atual), ap = p && avaliar(itens, p.perfil);
     const atinge = !!ap && ap.prot + 1e-9 >= meta.itens;
     let adu = 0, cons = 0;

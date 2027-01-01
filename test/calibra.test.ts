@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atendimento, avaliar, calibrar, necessidadeDiaria, necessidadeEstimada, type FactorProfile } from '../src/engine';
+import { atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, type FactorProfile } from '../src/engine';
 import { aplicaProposta, aplicavel, calibraGrupos, mudancaVar, necessidade, resumoCal, verifica } from '../src/app/calibra';
 import type { AppRow } from '../src/app/model';
 import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
@@ -62,6 +62,21 @@ describe('calibração por planejador', () => {
 });
 
 describe('faixas legíveis e seguras', () => {
+  const faixas = (ds: number[], [a, b]: [number, number]) => [ds.filter((d) => d <= a).length, ds.filter((d) => d > a && d <= b).length, ds.filter((d) => d > b).length];
+  it('com três DLTs ou mais, toda combinação testada põe itens nas três faixas, com ao menos 5% em cada se der', () => {
+    for (const ds of [[...Array(200).fill(5), ...Array(30).fill(6), ...Array(40).fill(8), 11], Array.from({ length: 90 }, (_, i) => 1 + i / 2), [5, 5, 6, 12]]) {
+      const ps = cortesDlt(ds, [3, 7]); expect(ps.length).toBeGreaterThan(0);
+      for (const p of ps) expect(Math.min(...faixas(ds, p))).toBeGreaterThanOrEqual(Math.ceil(0.05 * ds.length));
+    }
+    for (const p of cortesDlt([...Array(98).fill(5), 7, 12])) expect(Math.min(...faixas([...Array(98).fill(5), 7, 12], p))).toBe(1);
+  });
+  it('com DLTs iguais ou próximos não força três faixas, mas nunca pula do curto para o longo', () => {
+    for (const ds of [[5, 5], [5, 5, 9], [101, 101, 102, 121]]) {
+      const ps = cortesDlt(ds, [40, 75]); expect(ps.length).toBeGreaterThan(0);
+      for (const p of ps) { const [c, m, l] = faixas(ds, p); expect(m > 0 || !c || !l).toBe(true); }
+    }
+    expect(cortesDlt([101, 101, 102, 121]).some((p) => faixas([101, 101, 102, 121], p)[2] === 4)).toBe(true);
+  });
   it('grupo com um só DLT não gera faixa em zero, e classe vazia fica com o fator atual dentro do intervalo do método', () => {
     const its = Array.from({ length: 20 }, (_, i) => ({ y: 100, g0: 20, dlt: 72, cv: 1 + i / 10, k: 0.3 }));
     const p = calibrar(its, { ...pf, dltS: 0.3, varL: 0.1 }, 0.8, 'tudo')!.perfil;

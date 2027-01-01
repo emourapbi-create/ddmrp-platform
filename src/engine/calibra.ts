@@ -123,6 +123,34 @@ function completa(p: FactorProfile, itens: ItemCal[], atual: FactorProfile, esco
   return o;
 }
 
+/** Parcela mínima dos itens em cada faixa de lead time da proposta, quando os DLTs permitem. */
+export const MIN_FAIXA = 0.05;
+/** Dá para três faixas quando há três DLTs diferentes e o maior é ao menos o dobro do menor. */
+export const tresFaixas = (dlts: number[]) => new Set(dlts).size >= 3 && Math.max(...dlts) >= 2 * Math.min(...dlts);
+/**
+ * Pares de cortes de DLT para testar (Eduardo, 01/01/2027): a proposta sempre tem curto, médio e longo com itens, com
+ * ao menos 5% dos itens em cada faixa, ou um item, se os DLTs não deixarem.
+ * Com DLTs iguais ou próximos (ex.: 101, 102 e 121 dias), separar em três chamaria de curto um prazo longo e dobraria
+ * o vermelho sem razão. Aí a busca usa uma, duas ou três faixas, sem pular do curto para o longo.
+ */
+export function cortesDlt(dlts: number[], extra?: [number, number]): Array<[number, number]> {
+  const s = [...dlts].sort((a, b) => a - b), v = [...new Set(s)], n = s.length;
+  const max = Math.ceil(v[v.length - 1]), antes = Math.ceil(v[0]) - 1, meio = Math.floor(antes / 2) || antes;
+  const entre = v.slice(0, -1).map((x, i) => (Math.ceil(x) < v[i + 1] ? Math.ceil(x) : x));
+  // Poucos DLTs: todos os cortes. Muitos: os que separam parcelas dos itens, mais o primeiro e o último.
+  const cs = entre.length <= 6 ? entre : [...new Set([entre[0], ...[0.2, 0.35, 0.5, 0.65, 0.8].map((q) => entre[Math.min(entre.length - 1, v.indexOf(quantil(s, q)))]), entre[entre.length - 1]])].sort((a, b) => a - b);
+  const todos = cs.flatMap((a, i) => cs.slice(i + 1).map((b) => [a, b] as [number, number]));
+  if (extra) todos.push(extra);
+  const conta = ([a, b]: [number, number]) => { const c = s.filter((x) => x <= a).length, l = s.filter((x) => x > b).length; return [c, n - c - l, l]; };
+  if (!tresFaixas(dlts)) {
+    todos.push([max, max + 1], ...cs.map((c) => [c, max] as [number, number]));
+    if (antes >= 1) todos.push([antes, max], [meio, antes], ...cs.map((c) => [antes, c] as [number, number]));
+    return todos.filter((p) => { const [c, m, l] = conta(p); return m > 0 || !c || !l; });
+  }
+  const bons = todos.filter((p) => Math.min(...conta(p)) >= Math.ceil(MIN_FAIXA * n));
+  return bons.length ? bons : todos.filter((p) => Math.min(...conta(p)) >= 1);
+}
+
 export type Escopo = 'var' | 'tudo';
 export interface Proposta { perfil: FactorProfile; atinge: boolean }
 
@@ -131,17 +159,15 @@ export interface Proposta { perfil: FactorProfile; atinge: boolean }
  * Se nenhuma combinação chega à meta, devolve a de maior proteção (e, entre as próximas dela, a de menor estoque).
  * escopo 'var' mexe só na variabilidade; 'tudo' também nas faixas e fatores de lead time.
  */
-export function calibrar(itens: ItemCal[], atual: FactorProfile, meta: number, escopo: Escopo): Proposta | null {
+export function calibrar(itens: ItemCal[], atual: FactorProfile, meta: number, escopo: Escopo, dltsDoGrupo: number[] = []): Proposta | null {
   const med = itens.filter((i) => i.k != null);
   if (!med.length) return null;
-  const cvs = med.map((i) => i.cv).sort((a, b) => a - b), dlts = med.map((i) => i.dlt).sort((a, b) => a - b);
+  const cvs = med.map((i) => i.cv).sort((a, b) => a - b);
   const vPares = pares([0.2, 0.35, 0.5, 0.65, 0.8].map((q) => Math.round(quantil(cvs, q) * 20) / 20)).filter(([a, b]) => b > a);
   vPares.push([atual.varLimInf, atual.varLimSup]);
-  const dMax = Math.ceil(dlts[dlts.length - 1]), dMin = Math.min(...itens.map((i) => i.dlt));
-  // Cortes abaixo do menor DLT servem para pôr o grupo todo na classe média ou na longa.
-  const antes = Math.ceil(dMin) - 1, meio = Math.floor(antes / 2) || antes;
-  const dPares: Array<[number, number]> = escopo === 'var' ? [[atual.dltLimInf, atual.dltLimSup]]
-    : [...pares([...(antes >= 1 ? [meio, antes] : []), ...[0.35, 0.65].map((q) => Math.max(1, Math.round(quantil(dlts, q)))), dMax]).filter(([a, b]) => a === meio || a > antes || antes < 1 ? b >= antes : false), [atual.dltLimInf, atual.dltLimSup]];
+  // As três faixas valem para os itens do próprio planejador; se os DLTs dele não permitem três, para os itens que o calibram.
+  const base = tresFaixas(dltsDoGrupo) ? dltsDoGrupo : itens.map((i) => i.dlt);
+  const dPares: Array<[number, number]> = escopo === 'var' ? [[atual.dltLimInf, atual.dltLimSup]] : cortesDlt(base, [atual.dltLimInf, atual.dltLimSup]);
   const LT = escopo === 'var' ? [[atual.dltS], [atual.dltM], [atual.dltL]] : [LTF_S, LTF_M, LTF_L];
   const VF = [VF_L, VF_M, VF_H];
   type Cand = { p: FactorProfile; custo: number; n: number };

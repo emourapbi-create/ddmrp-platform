@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { NIVEIS } from '../../engine';
+import { NIVEIS, tresFaixas } from '../../engine';
 import { aplicaProposta, aplicavel, calibraGrupos, itemDoGrupo, metaDe, mudancaVar, resumoCal, type GrupoCal, type SitCal } from '../calibra';
 import type { AppRow, MetaCal } from '../model';
 import type { Ctx } from './ctx';
@@ -169,7 +169,7 @@ function Classes({ g }: { g: GrupoCal }) {
 }
 
 function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
-  const ap = aplicavel(g);
+  const ap = aplicavel(g), tres = tresFaixas(g.rows.map((r) => r.dlt));
   const fora = useMemo(() => g.rows.map((r) => itemDoGrupo(r, g, meta.nivel)).filter((x) => (ap ? x.okP : x.okA) === false)
     .sort((a, b) => (b.rn! - (ap ? b.rp! : b.ra)) * (b.r.pu || 0) - (a.rn! - (ap ? a.rp! : a.ra)) * (a.r.pu || 0)), [g, meta.nivel]);
   return (
@@ -179,6 +179,7 @@ function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
       {ap && <div class="cfx"><h4>Proposta</h4><BandView p={g.prop!} ref0={g.atual} /></div>}
       <ul class="note">
         {ap && g.escala !== 'planejador' && <li>Com menos de 10 itens com histórico, a proposta usa os itens {g.escala === 'unidade' ? 'da unidade neste ponto' : 'de todas as unidades neste ponto'}.</li>}
+        {ap && meta.escopo === 'tudo' && !tres && <li>Os lead times dos itens deste planejador são iguais ou próximos demais para separar em curto, médio e longo. Por isso, a proposta pode deixar faixa sem itens.</li>}
         {g.concentra >= 0.8 && g.av.itens >= 5 && <li>As faixas atuais de variabilidade põem {pct(g.concentra)} dos itens na mesma classe, então quase não separam itens estáveis de irregulares.</li>}
         {g.aduCons != null && (g.aduCons < 0.8 || g.aduCons > 1.25) && <li>A ADU da carteira é {pct(g.aduCons)} do consumo médio real, a custo. Faixas e fatores não corrigem essa diferença; ela pede ajuste de ADU.</li>}
       </ul>
