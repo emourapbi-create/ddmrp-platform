@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { tresFaixas } from '../../engine';
-import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, difProposta, itemDoGrupo, lerPct, metaDe, mudancaVar, ordenaCal, resumoCal, type GrupoCal, type OrdemCal, type SitCal } from '../calibra';
+import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, difDisparo, difProposta, itemDoGrupo, juntaTransicao, lerPct, metaDe, mudancaVar, ordenaCal, quantil, resumoCal, transicaoDe, type GrupoCal, type OrdemCal, type SitCal } from '../calibra';
 import type { AppRow, MetaCal } from '../model';
 import type { Ctx } from './ctx';
 import { Multi, NONE, cod, fd, has, joinSel, nf, nf0, pct, remember, remembered, sel as selOf, uniq } from './parts';
@@ -19,6 +19,7 @@ const EXPL: Record<SitCal, string> = {
 const FORA = 50;
 const pctN = (x: number) => nf.format(x * 100);
 const sinalR = (v: number) => (Math.abs(v) < 0.5 ? 'sem mudança' : `${v > 0 ? '+' : '−'}${brlC.format(Math.abs(v))}`);
+const nDias = (v: number | null) => (v == null ? '·' : !Number.isFinite(v) ? 'sem consumo' : v > 0 && v < 1 ? 'menos de 1 dia' : `${nf0.format(v)} ${Math.round(v) === 1 ? 'dia' : 'dias'}`);
 
 /** Resultado de uma carga ou recálculo ainda não publicado, para calibrar antes de definir a versão final. */
 let previa: { hoje: string; rows: AppRow[] } | null = null;
@@ -87,6 +88,7 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
     }
     return o;
   }, [view]);
+  const tr = useMemo(() => juntaTransicao(view.map((g) => g.tr)), [view]);
   const tm = [...mud].filter(([k]) => view.some((g) => g.key === k)).reduce((a, [, m]) => ({ s: a.s + m.subiram, d: a.d + m.desceram }), { s: 0, d: 0 });
 
   const podem = view.filter(aplicavel);
@@ -146,6 +148,19 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
           <div><span>Mudaram de classe</span><b>{antes ? nf0.format(tm.s + tm.d) : '·'}</b><small>{antes ? `${nf0.format(tm.s)} subiram, ${nf0.format(tm.d)} desceram desde ${fd(ant!.hoje)}` : ant ? 'lendo a rodada anterior…' : 'sem rodada anterior'}</small></div>
         </div></div>
       </div>
+      <div class="vals trans" role="group" aria-label="Transição: primeira rodada com a proposta">
+        <div class="vg"><h3>Primeira rodada com a proposta</h3><div class="vrow">
+          <div><span>Disparo hoje</span><b title={brl0.format(tr.d0)}>{brlC.format(tr.d0)}</b><small>{nf0.format(tr.n0)} itens, parâmetros atuais</small></div>
+          <div class="v-g"><span>Com a proposta</span><b title={brl0.format(tr.d1)}>{brlC.format(tr.d1)}</b><small>{nf0.format(tr.n1)} itens</small></div>
+          <div title="Soma item a item do que a proposta dispara a mais e a menos"><span>Diferença</span><b title={brl0.format(tr.d1 - tr.d0)}>{sinalR(tr.d1 - tr.d0)}</b><small>{nf0.format(tr.entram)} passam a disparar, {nf0.format(tr.saem)} deixam</small></div>
+        </div></div>
+        <div class="vg"><h3>Onde o topo do amarelo desce</h3><div class="vrow">
+          <div><span>Itens</span><b>{nf0.format(tr.caem)}</b><small>{nf0.format(tr.dias1.length)} ficam sem disparar até encostar</small></div>
+          <div class="v-g" title="Mediana, em dias corridos: metade dos itens encosta no topo do amarelo até aqui"><span>Metade encosta em</span><b>{nDias(quantil(tr.dias1, 0.5))}</b><small>{tr.dias1.length ? `${nDias(quantil(tr.dias0, 0.5))} com os parâmetros atuais` : 'nenhum item à espera'}</small></div>
+          <div title="Em dias corridos: 90% dos itens encostam no topo do amarelo até aqui"><span>90% encostam em</span><b>{nDias(quantil(tr.dias1, 0.9))}</b><small>{tr.dias1.length ? `${nDias(quantil(tr.dias0, 0.9))} com os parâmetros atuais` : 'nenhum item à espera'}</small></div>
+        </div></div>
+      </div>
+      <p class="note">No momento zero, o estoque e as NIPs abertas são os mesmos; só as camadas mudam. Os dias são corridos e usam o consumo médio real de 90 dias{tr.semReal > 0 ? `; em ${nf0.format(tr.semReal)} ${tr.semReal === 1 ? 'item sem consumo no período, usam' : 'itens sem consumo no período, usam'} a ADU da carteira` : ''}. Parte do disparo a mais antecipa ordens que sairiam nos dias seguintes.</p>
       <div class="kpis k5">
         {SITS.map((k) => { const on = !!sit && sit !== NONE && selOf(sit).length === 1 && selOf(sit)[0] === k; return (
           <button type="button" class={`kpi ${on ? 'sel' : ''} cs-${k}`} aria-pressed={on} title={EXPL[k]} onClick={() => setSit(on ? '' : joinSel([k]))}><b>{nf0.format(res[k])}</b><span>{SIT_CAL[k]}</span></button>); })}
@@ -155,7 +170,7 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
       {ctx.canPublish && podem.length > 0 && <div class="impok simbar">
         <label class="chk"><input type="checkbox" checked={esc.length === podem.length} onChange={() => { setMarc(esc.length === podem.length ? new Set() : new Set(podem.map((g) => g.key))); setConf(false); }} /> Marcar as {nf0.format(podem.length)} propostas em tela</label>
         {esc.length > 0 && (conf ? <>
-          <span>Trocar as faixas e os fatores de <b>{nf0.format(esc.length)}</b> {esc.length === 1 ? 'planejador' : 'planejadores'} na matriz de perfis, para toda a equipe, com a meta de {pctN(meta.nivel)}% do consumo em {pctN(meta.itens)}% dos itens? Estoque médio: {sinalR(esc.reduce((a, g) => a + g.ap!.medio - g.av.medio, 0))}.</span>
+          <span>Trocar as faixas e os fatores de <b>{nf0.format(esc.length)}</b> {esc.length === 1 ? 'planejador' : 'planejadores'} na matriz de perfis, para toda a equipe, com a meta de {pctN(meta.nivel)}% do consumo em {pctN(meta.itens)}% dos itens? Estoque médio: {sinalR(esc.reduce((a, g) => a + g.ap!.medio - g.av.medio, 0))}. Disparo da primeira rodada: {sinalR(esc.reduce((a, g) => a + difDisparo(g)!, 0))}.</span>
           <button type="button" class="primary" disabled={busy} onClick={aplicar}>Confirmar</button>
           <button type="button" onClick={() => setConf(false)}>Cancelar</button>
         </> : <button type="button" disabled={busy} onClick={() => setConf(true)}>{busy ? 'Gravando…' : `Aplicar ${nf0.format(esc.length)} no cadastro`}</button>)}
@@ -163,8 +178,8 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
       <p class="note" role="status">{msg}</p>
 
       <div class="scroll"><table class="plan fixo">
-        <colgroup><col style={{ width: '4%' }} /><col style={{ width: '16%' }} /><col style={{ width: '7%' }} /><col style={{ width: '14%' }} /><col style={{ width: '11%' }} /><col style={{ width: '10%' }} /><col style={{ width: '16%' }} /><col style={{ width: '9%' }} /><col style={{ width: '13%' }} /></colgroup>
-        <thead><tr><th><span class="sr">Marcar</span></th>{th('pl', 'Planejador', false)}<th class="n" title="Itens com histórico de consumo suficiente sobre o total">Itens</th><th>Variabilidade</th>{th('prot', 'Protegidos', true, 'Itens cujo vermelho cobre o que o consumo exige: hoje e com a proposta')}{th('fisico', 'Físico', true, 'Estoque físico na data da rodada, a custo')}{th('medio', 'Médio projetado', true, 'Vermelho mais metade do verde, a custo: hoje e com a proposta')}{th('dif', 'Diferença', true, 'Médio projetado com a proposta menos o de hoje')}<th>Situação</th></tr></thead>
+        <colgroup><col style={{ width: '3%' }} /><col style={{ width: '14%' }} /><col style={{ width: '6%' }} /><col style={{ width: '13%' }} /><col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '14%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} /></colgroup>
+        <thead><tr><th><span class="sr">Marcar</span></th>{th('pl', 'Planejador', false)}<th class="n" title="Itens com histórico de consumo suficiente sobre o total">Itens</th><th>Variabilidade</th>{th('prot', 'Protegidos', true, 'Itens cujo vermelho cobre o que o consumo exige: hoje e com a proposta')}{th('fisico', 'Físico', true, 'Estoque físico na data da rodada, a custo')}{th('medio', 'Médio projetado', true, 'Vermelho mais metade do verde, a custo: hoje e com a proposta')}{th('dif', 'Diferença', true, 'Médio projetado com a proposta menos o de hoje')}{th('disp', '1ª rodada', true, 'Quanto a proposta dispara a mais ou a menos na primeira rodada, a custo, e em quantos dias metade dos itens que descem encosta no topo do amarelo')}<th>Situação</th></tr></thead>
         <tbody>
           {view.map((g) => { const ap = aplicavel(g), on = aberto === g.key, m = mud.get(g.key); return <>
             <tr key={g.key}>
@@ -176,11 +191,12 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
               <td class="n" title={brl0.format(g.fisico)}>{brlC.format(g.fisico)}</td>
               <td class="n"><span title={brl0.format(g.av.medio)}>{brlC.format(g.av.medio)}</span>{ap && <> → <b title={brl0.format(g.ap!.medio)}>{brlC.format(g.ap!.medio)}</b></>}</td>
               <td class="n">{ap ? <b title={brl0.format(difProposta(g)!)}>{sinalR(difProposta(g)!)}</b> : <span class="note">·</span>}</td>
+              <td class="n">{ap ? <><b title={`${brl0.format(g.tr.d0)} hoje, ${brl0.format(g.tr.d1)} com a proposta`}>{sinalR(difDisparo(g)!)}</b>{g.tr.dias1.length > 0 && <div class="note">encosta em {nDias(quantil(g.tr.dias1, 0.5))}</div>}</> : <span class="note">·</span>}</td>
               <td><span class={`csit cs-${g.sit}`}>{SIT_CAL[g.sit]}</span>{ap && !g.atinge && <div class="note">a proposta melhora, mas não chega à meta</div>}</td>
             </tr>
-            {on && <tr key={g.key + 'd'}><td colSpan={9}><Detalhe g={g} meta={meta} ctx={ctx} /></td></tr>}
+            {on && <tr key={g.key + 'd'}><td colSpan={10}><Detalhe g={g} meta={meta} ctx={ctx} /></td></tr>}
           </>; })}
-          {!view.length && <tr><td colSpan={9} class="empty">Nenhum planejador com esses filtros.</td></tr>}
+          {!view.length && <tr><td colSpan={10} class="empty">Nenhum planejador com esses filtros.</td></tr>}
         </tbody>
       </table></div>
       <p class="note">Itens com faixas próprias na ficha ficam fora, porque não seguem o perfil do planejador. Só quem publica a carga aplica propostas; o ajuste manual continua em Governança › Cadastros.</p>
@@ -210,6 +226,7 @@ function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
         {g.concentra >= 0.8 && g.av.itens >= 5 && <li>As faixas atuais de variabilidade põem {pct(g.concentra)} dos itens na mesma classe, então quase não separam itens estáveis de irregulares.</li>}
         {g.aduCons != null && (g.aduCons < 0.8 || g.aduCons > 1.25) && <li>A ADU da carteira é {pct(g.aduCons)} do consumo médio real, a custo. Faixas e fatores não corrigem essa diferença; ela pede ajuste de ADU.</li>}
       </ul>
+      {ap && <Transicao g={g} ctx={ctx} />}
       {fora.length > 0 && <>
         <h4>{nf0.format(fora.length)} {fora.length === 1 ? 'item fica' : 'itens ficam'} fora da proteção{ap ? ' mesmo com a proposta' : ''}</h4>
         <table class="plan"><thead><tr><th>Item</th><th class="n">Variabilidade (CV)</th><th class="n">DLT</th><th class="n">Vermelho hoje</th>{ap && <th class="n">Na proposta</th>}<th class="n">O consumo exige</th></tr></thead>
@@ -221,4 +238,28 @@ function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
       </>}
     </div>
   );
+}
+
+const TOPO = 15;
+/** Itens que mais mudam a primeira rodada e itens que mais demoram para encostar no amarelo. */
+function Transicao({ g, ctx }: { g: GrupoCal; ctx: Ctx }) {
+  const l = useMemo(() => transicaoDe(g), [g]);
+  const v = (x: (typeof l)[number]) => (x.d1 - x.d0) * (x.r.pu || 0);
+  const disp = useMemo(() => l.filter((x) => x.d1 !== x.d0).sort((a, b) => Math.abs(v(b)) - Math.abs(v(a))), [l]);
+  const esp = useMemo(() => l.filter((x) => x.cai && x.dias1 > 0).sort((a, b) => (b.dias1 === a.dias1 ? 0 : b.dias1 - a.dias1)), [l]);
+  const item = (r: AppRow) => <td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> <span class="note">{r.d}</span></td>;
+  return <>
+    <h4>Primeira rodada: disparo de {brlC.format(g.tr.d0)} para {brlC.format(g.tr.d1)}</h4>
+    {disp.length === 0 ? <p class="note">Nenhum item muda o disparo.</p> : <>
+      <table class="plan"><thead><tr><th>Item</th><th class="n">Fluxo líquido</th><th class="n">Topo do amarelo hoje</th><th class="n">Na proposta</th><th class="n">Disparo hoje</th><th class="n">Na proposta</th><th class="n">Diferença</th></tr></thead>
+        <tbody>{disp.slice(0, TOPO).map((x) => <tr key={x.r.m}>{item(x.r)}<td class="n">{nc(x.r.fl)}</td><td class="n">{nc(x.toy0)}</td><td class="n">{nc(x.toy1)}</td><td class="n">{nc(x.d0)}</td><td class="n">{nc(x.d1)}</td><td class="n"><b>{sinalR(v(x))}</b></td></tr>)}</tbody></table>
+      {disp.length > TOPO && <p class="note">Os {TOPO} de maior diferença em reais. Há mais {nf0.format(disp.length - TOPO)}.</p>}
+    </>}
+    {esp.length > 0 && <>
+      <h4>{nf0.format(esp.length)} {esp.length === 1 ? 'item para' : 'itens param'} de disparar até o fluxo encostar no topo do amarelo</h4>
+      <table class="plan"><thead><tr><th>Item</th><th class="n">Fluxo líquido</th><th class="n">Topo do amarelo hoje</th><th class="n">Na proposta</th><th class="n">Encosta hoje em</th><th class="n">Na proposta</th></tr></thead>
+        <tbody>{esp.slice(0, TOPO).map((x) => <tr key={x.r.m}>{item(x.r)}<td class="n">{nc(x.r.fl)}</td><td class="n">{nc(x.toy0)}</td><td class="n">{nc(x.toy1)}</td><td class="n">{x.dias0 > 0 ? nDias(x.dias0) : 'já dispara'}</td><td class="n"><b>{nDias(x.dias1)}</b>{x.fonte === 'adu' && <span class="note"> pela ADU</span>}</td></tr>)}</tbody></table>
+      {esp.length > TOPO && <p class="note">Os {TOPO} que mais demoram. Há mais {nf0.format(esp.length - TOPO)}.</p>}
+    </>}
+  </>;
 }

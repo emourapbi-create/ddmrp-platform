@@ -3,7 +3,7 @@
  * compara o cadastro atual com a proposta de menor estoque que alcança a meta de proteção e diz se os parâmetros servem.
  */
 import {
-  MIN_DIAS_CONSUMO, avaliar, calibrar, classeVar, matrixKey, necessidadeEstimada, noNivel, razaoVermelho, resolveProfile,
+  MIN_DIAS_CONSUMO, avaliar, calibrar, classeVar, ltfDe, matrixKey, necessidadeEstimada, noNivel, razaoVermelho, resolveProfile,
   type Avaliacao, type Escopo, type FactorProfile, type GroupProfile, type ItemCal, type MatrixProfile,
 } from '../engine';
 import type { AppRow, Config, MetaCal } from './model';
@@ -51,7 +51,72 @@ export interface GrupoCal {
   estimados: number;
   /** Estoque físico da rodada, a custo. */
   fisico: number;
+  /** Primeira rodada com a proposta, com o estoque e as NIPs de hoje; sem proposta a aplicar, igual a hoje. */
+  tr: Transicao;
 }
+
+/** Camadas do item com um perfil: topo do amarelo, topo do verde e o que ele dispara com o fluxo líquido da rodada. */
+function camadas(r: AppRow, p: FactorProfile) {
+  const y = r.toy - r.tor, toy = y + razaoVermelho(r.dlt, r.tx, p) * y;
+  const tog = toy + Math.max(r.moq, r.adu * r.cd, y * ltfDe(r.dlt, p));
+  return { toy, tog, disparo: r.fl <= toy ? Math.round(tog - r.fl) : 0 };
+}
+/** Consumo por dia corrido: o real do consumo.xlsx; sem ele, a ADU da carteira. */
+export function consumoDia(r: AppRow): { q: number; fonte: 'real' | 'adu' } {
+  if (r.vo === 'c' && r.cm && r.cm[0] > 0) return { q: r.cm[0], fonte: 'real' };
+  return { q: r.adu * (r.td === 'UTIL' ? 5 / 7 : 1), fonte: 'adu' };
+}
+export interface TransItem {
+  r: AppRow; toy0: number; toy1: number;
+  /** Disparo (quantidade) com os parâmetros de hoje e com a proposta. */
+  d0: number; d1: number;
+  /** O topo do amarelo desce. */
+  cai: boolean;
+  /** Dias corridos até o fluxo encostar no topo do amarelo, com hoje e com a proposta; 0 = já está nele ou abaixo. */
+  dias0: number; dias1: number; fonte: 'real' | 'adu';
+}
+/** Momento zero: estoque e NIPs abertas iguais, só as camadas mudam. */
+export function transicaoItem(r: AppRow, atual: FactorProfile, prop: FactorProfile): TransItem {
+  const a = camadas(r, atual), b = camadas(r, prop), c = consumoDia(r);
+  const dias = (toy: number) => (r.fl <= toy ? 0 : c.q > 0 ? (r.fl - toy) / c.q : Infinity);
+  return { r, toy0: a.toy, toy1: b.toy, d0: a.disparo, d1: b.disparo, cai: b.toy < a.toy - 1e-9, dias0: dias(a.toy), dias1: dias(b.toy), fonte: c.fonte };
+}
+export interface Transicao {
+  /** Disparo da primeira rodada, em R$: hoje, com a proposta, e quanto sobe e desce item a item. */
+  d0: number; d1: number; mais: number; menos: number;
+  /** Itens que disparam hoje, com a proposta, que passam a disparar e que deixam de disparar. */
+  n0: number; n1: number; entram: number; saem: number;
+  /** Itens cujo topo do amarelo desce. */
+  caem: number;
+  /** Dias até encostar no amarelo dos itens que descem e ficam acima dele, em ordem crescente: hoje e com a proposta. */
+  dias0: number[]; dias1: number[]; semReal: number;
+}
+export function somaTransicao(l: TransItem[]): Transicao {
+  const o: Transicao = { d0: 0, d1: 0, mais: 0, menos: 0, n0: 0, n1: 0, entram: 0, saem: 0, caem: 0, dias0: [], dias1: [], semReal: 0 };
+  for (const x of l) {
+    const p = x.r.pu > 0 ? x.r.pu : 0, d = (x.d1 - x.d0) * p;
+    o.d0 += x.d0 * p; o.d1 += x.d1 * p; if (d > 0) o.mais += d; else o.menos -= d;
+    if (x.d0 > 0) o.n0++; if (x.d1 > 0) o.n1++;
+    if (x.d1 > 0 && !(x.d0 > 0)) o.entram++; if (x.d0 > 0 && !(x.d1 > 0)) o.saem++;
+    if (x.cai) { o.caem++; if (x.dias1 > 0) { o.dias0.push(x.dias0); o.dias1.push(x.dias1); if (x.fonte === 'adu') o.semReal++; } }
+  }
+  const c = (a: number, b: number) => a - b; o.dias0.sort(c); o.dias1.sort(c);
+  return o;
+}
+/** Junta a transição de vários planejadores. */
+export function juntaTransicao(l: Transicao[]): Transicao {
+  const o = somaTransicao([]), c = (a: number, b: number) => a - b;
+  for (const t of l) {
+    for (const k of ['d0', 'd1', 'mais', 'menos', 'n0', 'n1', 'entram', 'saem', 'caem', 'semReal'] as const) o[k] += t[k];
+    o.dias0 = o.dias0.concat(t.dias0); o.dias1 = o.dias1.concat(t.dias1);
+  }
+  o.dias0.sort(c); o.dias1.sort(c);
+  return o;
+}
+/** Valor que cobre a parcela p de uma lista já ordenada; null = lista vazia. */
+export const quantil = (l: number[], p: number): number | null => (l.length ? l[Math.max(0, Math.ceil(p * l.length) - 1)] : null);
+/** Itens do planejador na primeira rodada, com a proposta. */
+export const transicaoDe = (g: GrupoCal): TransItem[] => g.rows.map((r) => transicaoItem(r, g.atual, aplicavel(g) ? g.prop! : g.atual));
 
 const itemCal = (r: AppRow, nivel: number): ItemCal => {
   const p = r.pu > 0 ? r.pu : 0;
@@ -91,12 +156,16 @@ export function calibraGrupos(rows: AppRow[], cfg: Pick<Config, 'base' | 'matriz
     const atinge = !!ap && ap.prot + 1e-9 >= meta.itens;
     let adu = 0, cons = 0;
     for (const r of rs) if (r.vo === 'c' && r.cm && r.cm[0] > 0 && r.pu > 0) { adu += r.adu / (r.daf || 1) * r.pu; cons += r.cm[0] * (r.td === 'UTIL' ? 7 / 5 : 1) * r.pu; }
-    out.push({
-      key, u, t, pl, rows: rs, atual, av, prop: p?.perfil ?? null, ap, atinge, escala, sit: situacao(av, ap, atinge, meta.itens),
+    const sit = situacao(av, ap, atinge, meta.itens);
+    const novo: GrupoCal = {
+      key, u, t, pl, rows: rs, atual, av, prop: p?.perfil ?? null, ap, atinge, escala, sit,
       concentra: Math.max(av.cl.L, av.cl.M, av.cl.H) / rs.length, aduCons: cons > 0 ? adu / cons : null,
       estimados: rs.filter((r) => necessidade(r, meta.nivel)?.fonte === 'estimado').length,
       fisico: rs.reduce((a, r) => a + r.est * (r.pu > 0 ? r.pu : 0), 0),
-    });
+      tr: somaTransicao([]),
+    };
+    novo.tr = somaTransicao(transicaoDe(novo));
+    out.push(novo);
   }
   return out;
 }
@@ -131,10 +200,12 @@ export const aplicavel = (g: GrupoCal) => !!g.prop && (g.sit === 'baixo' || g.si
 
 /** Quanto a proposta muda o estoque médio projetado, em R$; null = sem proposta a aplicar. */
 export const difProposta = (g: GrupoCal) => (aplicavel(g) ? g.ap!.medio - g.av.medio : null);
-export type OrdemCal = 'dif' | 'fisico' | 'medio' | 'prot' | 'pl';
+/** Quanto a proposta dispara a mais (ou a menos) na primeira rodada, em R$; null = sem proposta a aplicar. */
+export const difDisparo = (g: GrupoCal) => (aplicavel(g) ? g.tr.d1 - g.tr.d0 : null);
+export type OrdemCal = 'dif' | 'disp' | 'fisico' | 'medio' | 'prot' | 'pl';
 /** Ordena os planejadores; quem não tem proposta fica no fim quando a ordem é pela diferença. */
 export function ordenaCal(l: GrupoCal[], k: OrdemCal, d: number): GrupoCal[] {
-  const v = (g: GrupoCal) => (k === 'dif' ? difProposta(g) : k === 'fisico' ? g.fisico : k === 'medio' ? g.av.medio : k === 'prot' ? (g.av.medidos ? g.av.prot : null) : g.pl);
+  const v = (g: GrupoCal) => (k === 'dif' ? difProposta(g) : k === 'disp' ? difDisparo(g) : k === 'fisico' ? g.fisico : k === 'medio' ? g.av.medio : k === 'prot' ? (g.av.medidos ? g.av.prot : null) : g.pl);
   return [...l].sort((a, b) => {
     const x = v(a), y = v(b);
     if (x == null || y == null) return x == null && y == null ? b.av.medio - a.av.medio : x == null ? 1 : -1;

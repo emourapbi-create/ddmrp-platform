@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NIVEIS, atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, noNivel, type FactorProfile } from '../src/engine';
-import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, lerPct, metaDe, mudancaVar, necessidade, ordenaCal, resumoCal, verifica } from '../src/app/calibra';
+import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, lerPct, metaDe, mudancaVar, necessidade, juntaTransicao, ordenaCal, quantil, resumoCal, somaTransicao, transicaoItem, verifica } from '../src/app/calibra';
 import type { AppRow } from '../src/app/model';
 import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
 
@@ -138,5 +138,34 @@ describe('verificação a cada carga', () => {
     expect(n).toMatchObject({ dias: 60, estimado: false }); expect(n.k!.at(-1)).toBeGreaterThan(0);
     const antiga = unpackBase(b.hoje, packBase(b).map((r) => r.slice(0, 21)));
     expect(antiga.janela).toBeUndefined(); expect(computeBase(antiga, par)[0].necessidade).toBeUndefined();
+  });
+});
+
+describe('transição: primeira rodada com a proposta', () => {
+  // ADU 10, DLT 10: amarelo 100. Hoje: curto 0,5 × (1 + 0,3) = vermelho 65, topo do amarelo 165, verde 50, topo do verde 215.
+  const maior = { ...pf, dltM: 0.6, varL: 0.5 }, menor = { ...pf, dltM: 0.45, varL: 0.2 }; // topo do amarelo 190 e 154
+  it('com o estoque e as NIPs iguais, camada maior faz o item disparar até o novo topo do verde', () => {
+    const x = transicaoItem(row('M', { fl: 180 }), pf, maior);
+    expect([x.toy0, x.toy1, x.d0, x.d1, x.cai]).toEqual([165, 190, 0, 70, false]);
+    const s = somaTransicao([x]);
+    expect([s.d0, s.d1, s.mais, s.menos, s.entram, s.saem, s.dias1.length]).toEqual([0, 140, 140, 0, 1, 0, 0]);
+  });
+  it('camada menor para de disparar até o consumo real levar o fluxo ao topo do amarelo', () => {
+    const x = transicaoItem(row('M', { fl: 160, cm: [2, 1] }), pf, menor);
+    expect(x.d0).toBe(55); expect(x.d1).toBe(0); expect(x.cai).toBe(true);
+    expect(x.dias0).toBe(0); expect(x.dias1).toBeCloseTo(3); expect(x.fonte).toBe('real');
+    const s = somaTransicao([x]);
+    expect([s.saem, s.caem, s.dias1.length, s.menos]).toEqual([1, 1, 1, 110]);
+  });
+  it('sem consumo real usa a ADU em dias corridos, e quem já está no amarelo não espera', () => {
+    const x = transicaoItem(row('M', { fl: 204, cm: null, vo: 'd', td: 'UTIL' }), pf, menor);
+    expect(x.fonte).toBe('adu'); expect(x.dias1).toBeCloseTo(50 / (10 * 5 / 7));
+    expect(transicaoItem(row('M', { fl: 100 }), pf, menor).dias1).toBe(0);
+  });
+  it('planejador sem proposta a aplicar não muda a rodada; a soma junta os planejadores', () => {
+    const gs = calibraGrupos([...grupo({ np: undefined, nd: 2, fl: 100 }), ...grupo({ pl: '506', fl: 170, np: np4(1.5, 1.5, 1.5, 1.5), tx: 1.5 }).map((r) => ({ ...r, m: 'X' + r.m }))], cfg, meta);
+    const [a, b] = ['505', '506'].map((p) => gs.find((g) => g.pl === p)!.tr), t = juntaTransicao([a, b]);
+    expect(a.d1).toBe(a.d0); expect(a.d0).toBeGreaterThan(0); expect(t.d1).toBe(a.d1 + b.d1); expect(t.n1).toBe(a.n1 + b.n1);
+    expect(quantil([1, 2, 3, 4], 0.5)).toBe(2); expect(quantil([1, 2, 3, 4], 0.9)).toBe(4); expect(quantil([], 0.5)).toBe(null);
   });
 });
