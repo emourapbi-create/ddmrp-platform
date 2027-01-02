@@ -11,8 +11,8 @@ import type { TipoDia } from './demand';
 
 /** Faixas e fatores de um perfil, sem a chave. */
 export type FactorProfile = Omit<GroupProfile, 'unidade' | 'tipoMaterial'>;
-/** Padrão da parcela mínima de dias com consumo (Eduardo, 02/01/2027). */
-export const AMOSTRAS_PADRAO = 0.3;
+/** Padrão da parcela mínima de dias com consumo: 5% de 90 dias, ou seja, ao menos 5 dias. Abaixo, fator neutro. */
+export const AMOSTRAS_PADRAO = 0.05;
 export const PROFILE_FIELDS: Array<Exclude<keyof FactorProfile, 'amostras'>> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
 
 /** Linha da matriz: perfil completo de um planejador MRP numa unidade e ponto de desacoplamento. */

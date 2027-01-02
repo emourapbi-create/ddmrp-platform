@@ -1,6 +1,6 @@
 import { TIPO_LABEL } from './perfis';
 import { useMemo, useState } from 'preact/hooks';
-import { atrasoDisparo, diasCobertura, disparoDecidido, type AppRow } from '../model';
+import { atrasoDisparo, diasCobertura, disparoDecidido, motivoNeutro, type AppRow } from '../model';
 import type { Ctx } from './ctx';
 import { Mais, OrdensItem } from './ordens';
 import {
@@ -27,15 +27,17 @@ export function useFilters(prefix: string, ctx: Ctx) {
 
 /* ---------------- Planejamento (só leitura) ---------------- */
 
-type PSit = 'ordens' | 'otog' | 'sem';
-const PSITS: Array<[PSit, string]> = [['ordens', 'Só itens com disparo'], ['otog', 'Só itens com excesso (OTOG)'], ['sem', 'Itens sem disparo']];
+type PSit = 'ordens' | 'otog' | 'sem' | 'neutro';
+/** Marca do item com fator de variabilidade neutro. */
+export const Neutro = ({ r }: { r: AppRow }) => (r.vo === 'n' && r.tog > 0 ? <span class="tneu" title={motivoNeutro(r)}>var. neutra</span> : null);
+const PSITS: Array<[PSit, string]> = [['ordens', 'Só itens com disparo'], ['otog', 'Só itens com excesso (OTOG)'], ['sem', 'Itens sem disparo'], ['neutro', 'Variabilidade neutra (pouco consumo)']];
 const vq = (q: number, r: AppRow) => q * (r.pu > 0 ? r.pu : 0);
 
 /** Visão do planejamento: buffer, camadas e posição a custo, para ler o OTOG em detalhe. As decisões ficam na tela Disparos. */
 export function Planejamento({ ctx }: { ctx: Ctx }) {
   const f = useFilters('p.', ctx);
   const [z, setZ] = useState(() => takePreset('p.z') ?? '');
-  const [sit, setSit] = useState<string>(() => { const s = takePreset('p.sit'); return s === 'ordens' || s === 'otog' ? s : ''; });
+  const [sit, setSit] = useState<string>(() => { const s = takePreset('p.sit'); return s === 'ordens' || s === 'otog' || s === 'neutro' ? s : ''; });
   const [sortK, setSortK] = useState<SortK>(() => (takePreset('p.sort') as SortK) ?? 'camada');
   const [sortD, setSortD] = useState(() => Number(takePreset('p.dir') ?? 1));
   const [page, setPage] = useState(0);
@@ -50,7 +52,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
   }, [base]);
 
   const view = useMemo(() => {
-    const v = base.filter((r) => has(z, zonaF(r)) && (!sit || (sit !== NONE && selOf(sit).some((x) => (x === 'ordens' ? r.sug > 0 : x === 'otog' ? otog(r) > 0 : r.sug <= 0)))));
+    const v = base.filter((r) => has(z, zonaF(r)) && (!sit || (sit !== NONE && selOf(sit).some((x) => (x === 'ordens' ? r.sug > 0 : x === 'otog' ? otog(r) > 0 : x === 'neutro' ? r.vo === 'n' && r.tog > 0 : r.sug <= 0)))));
     const val = (r: AppRow): number | string => {
       switch (sortK) {
         case 'vTor': return vq(r.tor, r); case 'vToy': return vq(r.toy, r); case 'vTog': return vq(r.tog, r);
@@ -162,7 +164,7 @@ export function Planejamento({ ctx }: { ctx: Ctx }) {
             const tr = (
               <tr class={on ? 'open' : ''}>
                 <td class="it">
-                  <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button></div>
+                  <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><Neutro r={r} /></div>
                   <div class="it2" title={`${r.u} · ${r.d}`}><b class="un">{r.u}</b> · {r.d}</div>
                 </td>
                 <td>{r.pl}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>

@@ -83,7 +83,7 @@ export function noNivel(ks: readonly number[], nivel: number): number {
   return ks[j - 1] + (ks[j] - ks[j - 1]) * (p - NIVEIS[j - 1]) / (NIVEIS[j] - NIVEIS[j - 1]);
 }
 
-/** Item para calibrar, em R$: amarelo, verde sem o critério de lead time, DLT, taxa de variabilidade e necessidade (null = sem histórico). */
+/** Item para calibrar, em R$: amarelo, verde sem o critério de lead time, DLT, taxa de variabilidade (NaN = fator neutro, sempre na faixa média) e necessidade (null = sem histórico). */
 export interface ItemCal { y: number; g0: number; dlt: number; cv: number; k: number | null }
 export interface Avaliacao { itens: number; medidos: number; protegidos: number; prot: number; vermelho: number; medio: number; tog: number; cl: { L: number; M: number; H: number } }
 
@@ -170,7 +170,7 @@ export interface Proposta { perfil: FactorProfile; atinge: boolean }
 export function calibrar(itens: ItemCal[], atual: FactorProfile, meta: number, escopo: Escopo, dltsDoGrupo: number[] = []): Proposta | null {
   const med = itens.filter((i) => i.k != null);
   if (!med.length) return null;
-  const cvs = med.map((i) => i.cv).sort((a, b) => a - b);
+  const cvs = (med.some((i) => i.cv >= 0) ? med.map((i) => i.cv).filter((x) => x >= 0) : [0]).sort((a, b) => a - b);
   const vPares = pares([0.2, 0.35, 0.5, 0.65, 0.8].map((q) => Math.round(quantil(cvs, q) * 20) / 20)).filter(([a, b]) => b > a);
   vPares.push([atual.varLimInf, atual.varLimSup]);
   // As três faixas valem para os itens do próprio planejador; se os DLTs dele não permitem três, para os itens que o calibram.

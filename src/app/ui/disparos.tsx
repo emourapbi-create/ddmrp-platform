@@ -4,7 +4,7 @@ import type { Ctx } from './ctx';
 import { Mais, OrdensItem } from './ordens';
 import { Multi, NONE, Pager, StatusTag, cod, fd, has, nf, nf0, nf3, sel as selOf, situacao, takePreset, uniq } from './parts';
 import { TIPO_LABEL } from './perfis';
-import { Atraso, Camada, Cobertura, brl0, brlC, brlK, camadaOrd, nc, useFilters } from './views';
+import { Atraso, Camada, Cobertura, Neutro, brl0, brlC, brlK, camadaOrd, nc, useFilters } from './views';
 
 const PS = 100;
 type Sit = 'pendente' | 'atrasados' | 'longos' | 'decididas' | 'recusada';
@@ -179,7 +179,7 @@ export function Disparos({ ctx }: { ctx: Ctx }) {
                 {ctx.canDecide && <td class="ck">{pend && <input type="checkbox" aria-label={`Selecionar ${cod(r.m)}`} checked={sel.has(r.m)} disabled={edit.has(r.m)}
                   onChange={(e) => { const s2 = new Set(sel); (e.target as HTMLInputElement).checked ? s2.add(r.m) : s2.delete(r.m); setSel(s2); }} />}</td>}
                 <td class="it">
-                  <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</div>
+                  <div class="it1"><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button><Neutro r={r} /><StatusTag s={s} />{d && d.sug !== r.sug && <span class="warn-dot" title="A sugestão mudou depois da decisão">!</span>}</div>
                   <div class="it2" title={`${r.u} · ${r.d}`}><b class="un">{r.u}</b> · {r.d}</div>
                 </td>
                 <td class="n">{r.daf !== 1 || r.fx != null ? <span class="comdaf" title={`${r.fx != null ? `ADU fixa ${nc(r.fx, 1)} (calculado seria ${nc(r.ac ?? 0, 1)})` : ''}${r.daf !== 1 ? ` · DAF ${nf3.format(r.daf)}: sem DAF seria ${nc(r.adu / (r.daf || 1), 1)}` : ''}`}><b>{nc(r.adu, 1)}</b><span class="dafv">{r.fx != null ? 'ADU fixa' : ''}{r.fx != null && r.daf !== 1 ? ' · ' : ''}{r.daf !== 1 ? `DAF ${nf3.format(r.daf)}` : ''}</span></span> : <>{nc(r.adu, 1)}<div class="note">sem DAF</div></>}</td><td>{TIPO_LABEL[r.t] ?? r.t}</td>

@@ -26,8 +26,8 @@ export interface AppRow {
   lt: number[];
   /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H), mínimo de dias com consumo (0 a 1); taxa de variabilidade. */
   pf: number[]; tx: number;
-  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'm' = consumo composto com a demanda (poucos dias com consumo), 'd' = carteira (sem consumo no período). am = dias com consumo na janela de 90. cm = [média, desvio] diários do consumo. */
-  vo?: 'c' | 'm' | 'd'; am?: number; cm?: [number, number] | null;
+  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'n' = fator neutro (sem dias de consumo suficientes), 'd' = carteira (rodadas antigas, sem consumo no período). am = dias com consumo na janela de 90. cm = [média, desvio] diários do consumo. */
+  vo?: 'c' | 'n' | 'd'; am?: number; cm?: [number, number] | null;
   /** Vermelho ÷ amarelo que o consumo real exige em cada nível de atendimento (NIVEIS); ne = estimado por média e desvio; nd = dias com consumo na janela. */
   np?: number[]; ne?: 1; nd?: number;
   /** ADU calculado pela carteira (sem DAF e sem ADU fixa) e ADU fixa usada na rodada (sem DAF), se houver. */
@@ -43,6 +43,11 @@ export interface AppRow {
   /** NIPs e ordens abertas do item: [N = NIP | P = OP | C = OC, número, entrega AAAA-MM-DD, quantidade, tipo/fornecedor]. */
   od?: Array<[string, string, string, number, string]>;
 }
+
+/** Taxa de variabilidade para classificar: NaN no fator neutro, que cai sempre na faixa média do perfil. */
+export const cvClasse = (r: Pick<AppRow, 'vo' | 'tx'>) => (r.vo === 'n' ? NaN : r.tx);
+/** Por que o item está com fator neutro, para o destaque nas telas. */
+export const motivoNeutro = (r: Pick<AppRow, 'vo' | 'am'>) => (r.vo !== 'n' ? '' : `${r.am ? `Só ${r.am} ${r.am === 1 ? 'dia' : 'dias'} com consumo` : 'Nenhum consumo'} nos últimos 90 dias: a variabilidade não foi calculada e vale o fator da faixa média`);
 
 /** Grupo de planejamento: reúne planejadores MRP do SAP e os usuários que trabalham com eles. */
 export interface Grupo { id: string; nome: string; planejadores: string[]; usuarios: string[] }
@@ -114,7 +119,7 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : r.varOrigem === 'composta' ? 'm' : 'd', ...(r.consumo?.dias != null ? { am: r.consumo.dias } : {}), ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : r.varOrigem === 'neutra' ? 'n' : 'd', ...(r.consumo?.dias != null ? { am: r.consumo.dias } : {}), ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null,
     ...(r.necessidade ? { nd: r.necessidade.dias, ...(r.necessidade.k ? { np: r.necessidade.k.map((x) => Math.ceil(x * 100) / 100) } : {}), ...(r.necessidade.estimado ? { ne: 1 as const } : {}) } : {}),
     pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
     na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),

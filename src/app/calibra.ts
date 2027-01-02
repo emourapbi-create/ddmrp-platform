@@ -6,7 +6,7 @@ import {
   MIN_DIAS_CONSUMO, avaliar, calibrar, classeVar, ltfDe, matrixKey, necessidadeEstimada, noNivel, razaoVermelho, resolveProfile,
   type Avaliacao, type Escopo, type FactorProfile, type GroupProfile, type ItemCal, type MatrixProfile,
 } from '../engine';
-import type { AppRow, Config, MetaCal } from './model';
+import { cvClasse, type AppRow, type Config, type MetaCal } from './model';
 import { lerNumero } from './verde';
 
 /** Padrão (Eduardo, 01/01/2027): 80% do consumo atendido direto do estoque em 80% dos itens, mexendo em lead time e variabilidade. */
@@ -31,7 +31,7 @@ export function necessidade(r: AppRow, nivel: number): { k: number; fonte: 'diar
   if (r.err || !(r.toy > r.tor)) return null;
   if (r.np) return { k: noNivel(r.np, nivel), fonte: r.ne ? 'estimado' : 'diario' };
   if (r.nd != null) return null; // há consumo diário, mas com poucos dias de consumo
-  if (!(r.vo === 'c' || r.vo === 'm') || !r.cm || !(r.cm[0] > 0) || r.tx > CV_MAX_EST) return null;
+  if (r.vo !== 'c' || !r.cm || !(r.cm[0] > 0) || r.tx > CV_MAX_EST) return null;
   const c = r.td === 'UTIL' ? 7 / 5 : 1;
   return { k: necessidadeEstimada({ media: r.cm[0], desvio: r.cm[1], dlt: r.dlt * c, verde: Math.max(r.moq, r.cm[0] * c * r.cd) }, [nivel])[0], fonte: 'estimado' };
 }
@@ -57,7 +57,7 @@ export interface GrupoCal {
 
 /** Camadas do item com um perfil: topo do amarelo, topo do verde e o que ele dispara com o fluxo líquido da rodada. */
 function camadas(r: AppRow, p: FactorProfile) {
-  const y = r.toy - r.tor, toy = y + razaoVermelho(r.dlt, r.tx, p) * y;
+  const y = r.toy - r.tor, toy = y + razaoVermelho(r.dlt, cvClasse(r), p) * y;
   const tog = toy + Math.max(r.moq, r.adu * r.cd, y * ltfDe(r.dlt, p));
   return { toy, tog, disparo: r.fl <= toy ? Math.round(tog - r.fl) : 0 };
 }
@@ -120,7 +120,7 @@ export const transicaoDe = (g: GrupoCal): TransItem[] => g.rows.map((r) => trans
 
 const itemCal = (r: AppRow, nivel: number): ItemCal => {
   const p = r.pu > 0 ? r.pu : 0;
-  return { y: (r.toy - r.tor) * p, g0: Math.max(r.moq, r.adu * r.cd) * p, dlt: r.dlt, cv: r.tx, k: necessidade(r, nivel)?.k ?? null };
+  return { y: (r.toy - r.tor) * p, g0: Math.max(r.moq, r.adu * r.cd) * p, dlt: r.dlt, cv: cvClasse(r), k: necessidade(r, nivel)?.k ?? null };
 };
 
 function situacao(av: Avaliacao, ap: Avaliacao | null, atinge: boolean, meta: number): SitCal {
@@ -188,10 +188,10 @@ export function aplicaProposta(matriz: MatrixProfile[], gs: GrupoCal[]): MatrixP
 /** Um item do grupo: necessidade, classe e vermelho (quantidade) com o parâmetro atual e com o proposto. */
 export function itemDoGrupo(r: AppRow, g: GrupoCal, nivel: number) {
   const n = necessidade(r, nivel), y = r.toy - r.tor;
-  const f = (p: FactorProfile) => razaoVermelho(r.dlt, r.tx, p);
+  const f = (p: FactorProfile) => razaoVermelho(r.dlt, cvClasse(r), p);
   const a = f(g.atual), p = g.prop ? f(g.prop) : null;
   return { r, k: n?.k ?? null, fonte: n?.fonte ?? null, y, ra: a * y, rp: p == null ? null : p * y, rn: n ? n.k * y : null,
-    ca: classeVar(r.tx, g.atual), cp: g.prop ? classeVar(r.tx, g.prop) : null, okA: n ? a + 1e-9 >= n.k : null, okP: n && p != null ? p + 1e-9 >= n.k : null };
+    ca: classeVar(cvClasse(r), g.atual), cp: g.prop ? classeVar(cvClasse(r), g.prop) : null, okA: n ? a + 1e-9 >= n.k : null, okP: n && p != null ? p + 1e-9 >= n.k : null };
 }
 export type { Escopo };
 
@@ -214,12 +214,12 @@ export function ordenaCal(l: GrupoCal[], k: OrdemCal, d: number): GrupoCal[] {
 }
 
 export interface MudancaVar { comparados: number; subiram: number; desceram: number }
-/** Itens que trocaram de classe de variabilidade desde a rodada anterior, com as faixas atuais. Só compara quando a variabilidade das duas rodadas saiu da mesma conta. */
+/** Itens que trocaram de classe de variabilidade desde a rodada anterior, com as faixas atuais. Só compara quando as duas rodadas calcularam pelo consumo. */
 export function mudancaVar(rows: AppRow[], antes: Map<string, AppRow>, p: (r: AppRow) => FactorProfile | undefined): MudancaVar {
   const o: MudancaVar = { comparados: 0, subiram: 0, desceram: 0 }, ord = { L: 0, M: 1, H: 2 };
   for (const r of rows) {
     const a = antes.get(r.m), f = p(r);
-    if (!a || !f || !r.vo || r.vo === 'd' || a.vo !== r.vo) continue;
+    if (!a || !f || r.vo !== 'c' || a.vo !== 'c') continue;
     o.comparados++;
     const d = ord[classeVar(r.tx, f)] - ord[classeVar(a.tx, f)];
     if (d > 0) o.subiram++; else if (d < 0) o.desceram++;

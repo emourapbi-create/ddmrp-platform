@@ -60,9 +60,9 @@ npx tsx scripts/parity.ts "C:\caminho\para\09.12.2026 - DDPMP"
 ```
 Os arquivos de dados da empresa não entram no repositório.
 
-## Variabilidade com pouco histórico (Eduardo, 02/01/2027)
-- Amostra = dia com consumo nos 90 dias corridos. Com menos de 30% de amostras (menos de 27 dias), o CV sai de uma só série: o consumo diário dos 90 dias mais a demanda diária do horizonte da ADU (carteira e estrutura, sem atraso), em dias corridos, sem os dias bloqueados do calendário. Sem demanda no horizonte, vale só o consumo; sem consumo nos 90 dias, vale só a carteira.
-- O percentual é campo do perfil (`amostras`), por unidade × desacoplamento × planejador, junto das faixas e dos fatores de lead time e de variabilidade. Bases gravadas antes do consumo diário não têm a contagem e seguem só com o consumo.
+## Variabilidade do item (Eduardo, 01/01/2027)
+- Sempre pelo consumo real: desvio ÷ média do consumo diário, nos 90 dias corridos até a véspera, com zero nos dias sem consumo. A demanda futura não entra.
+- Sem dias de consumo suficientes, o item usa o fator neutro, que é o da faixa média do perfil, e aparece com a marca "var. neutra" em Disparos, Planejamento (com filtro), ficha e Calibração. O mínimo é campo do perfil (`amostras`), por unidade × desacoplamento × planejador, com padrão de 5% (ao menos 5 dias em 90). Bases gravadas sem a contagem de dias só usam o neutro quando não há consumo nenhum.
 
 ## Calibração dos parâmetros (Eduardo, 31/12/2026)
 - Necessidade do item: menor vermelho ÷ amarelo que atende de 50 a 99% do consumo direto do estoque, repetindo o consumo diário (consumo.xlsx, até 180 dias corridos). Sem consumo diário guardado, ou com janela menor que dois lead times, é estimada por média e desvio. Menos de 5 dias com consumo = sem histórico.

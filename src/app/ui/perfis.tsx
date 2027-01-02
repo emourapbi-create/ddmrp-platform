@@ -123,7 +123,7 @@ export function BandView({ p, ref0 }: { p: FactorProfile; ref0?: FactorProfile }
         <span class={`seg s2 ${d('varM')}`}>média <b>{nf.format(p.varM)}</b></span>
         <span class={`seg s3 ${d('varLimSup')} ${d('varH')}`}>acima de {nf.format(p.varLimSup)} <b>{nf.format(p.varH)}</b></span>
       </div>
-      <p class={`note bam ${ref0 && (ref0.amostras ?? AMOSTRAS_PADRAO) !== (p.amostras ?? AMOSTRAS_PADRAO) ? 'diff' : ''}`}>Com menos de <b>{nf.format((p.amostras ?? AMOSTRAS_PADRAO) * 100)}%</b> dos dias com consumo, a variabilidade junta a demanda.</p>
+      <p class={`note bam ${ref0 && (ref0.amostras ?? AMOSTRAS_PADRAO) !== (p.amostras ?? AMOSTRAS_PADRAO) ? 'diff' : ''}`}>Com menos de <b>{nf.format((p.amostras ?? AMOSTRAS_PADRAO) * 100)}%</b> dos dias com consumo, vale o fator neutro (o da faixa média).</p>
     </div>
   );
 }
@@ -160,7 +160,7 @@ function BandEditor({ value, titulo, onSave, onCancel, onReset, replicar, person
         <div class="erow"><span class="z s1">Baixa</span> abaixo de {inp('varLimInf', 'Variabilidade baixa abaixo de')}, fator {inp('varL', 'VF baixa')}</div>
         <div class="erow"><span class="z s2">Média</span> entre os dois limites, fator {inp('varM', 'VF média')}</div>
         <div class="erow"><span class="z s3">Alta</span> acima de {inp('varLimSup', 'Variabilidade alta acima de')}, fator {inp('varH', 'VF alta')}</div>
-        <div class="erow"><span>Pouco histórico:</span> com menos de {inp('amostras', 'Mínimo de dias com consumo, em %')} % dos 90 dias com consumo, junta a demanda futura na conta</div>
+        <div class="erow"><span>Pouco histórico:</span> com menos de {inp('amostras', 'Mínimo de dias com consumo, em %')} % dos 90 dias com consumo, vale o fator neutro (o da faixa média)</div>
       </fieldset>
       {replicar != null && (
         <label class="chk"><input type="checkbox" checked={rep} onChange={(e) => setRep((e.target as HTMLInputElement).checked)} />

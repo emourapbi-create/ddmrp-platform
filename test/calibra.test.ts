@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { NIVEIS, atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, noNivel, type FactorProfile } from '../src/engine';
-import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, lerPct, metaDe, mudancaVar, necessidade, juntaTransicao, ordenaCal, quantil, resumoCal, somaTransicao, transicaoItem, verifica } from '../src/app/calibra';
+import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, itemDoGrupo, lerPct, metaDe, mudancaVar, necessidade, juntaTransicao, ordenaCal, quantil, resumoCal, somaTransicao, transicaoItem, verifica } from '../src/app/calibra';
 import type { AppRow } from '../src/app/model';
-import { cvComposto, variabilidadeConsumo } from '../src/pipeline/bigsheet';
-import { computeBase, demandaCorrida, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
+import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
 
 const pf: FactorProfile = { dltLimInf: 5, dltLimSup: 20, dltS: 0.7, dltM: 0.5, dltL: 0.3, varLimInf: 0.3, varLimSup: 0.7, varL: 0.3, varM: 0.5, varH: 0.7 };
 const cfg = { base: [{ unidade: 'A', tipoMaterial: 'MANUFATURADO', ...pf }], matriz: [], calib: [] } as any;
@@ -171,7 +170,7 @@ describe('transição: primeira rodada com a proposta', () => {
   });
 });
 
-describe('variabilidade com pouco histórico (Eduardo, 02/01/2027)', () => {
+describe('variabilidade sempre pelo consumo, com fator neutro (Eduardo, 01/01/2027)', () => {
   const hoje = new Date('2026-12-17T00:00:00Z'), dia = (n: number) => new Date(+hoje - n * 86_400_000).toISOString().slice(0, 10);
   const tipos = ['MATERIA-PRIMA', 'MANUFATURADO', 'TERCERIZADO', 'PRODUTO-PRONTO', 'CONSUMIVEL'];
   const roda = (diasCons: number, o: { matriz?: any[]; dem?: any[]; corta?: boolean } = {}) => {
@@ -183,29 +182,29 @@ describe('variabilidade com pouco histórico (Eduardo, 02/01/2027)', () => {
     return computeBase(v, { ajustes: [aj], grupos: [], daf: new Map(), bloqueados: new Set(['2026-12-25']), master: { base: tipos.map((tipoMaterial) => ({ unidade: 'A', tipoMaterial, ...pf })), matriz: o.matriz ?? [], itens: new Map() } } as any)[0];
   };
   const linha = (planejador: string, amostras: number) => ({ unidade: 'A', tipoMaterial: 'MANUFATURADO', planejador, ...pf, amostras });
-  it('a conta pelas somas é igual ao CV da série inteira, consumo e demanda juntos', () => {
-    const c = Array.from({ length: 90 }, (_, i) => (i % 9 ? 0 : 12 + i)), d = [0, 5, 0, 30, 8], m = new Map(c.map((q, i) => [`d${i}`, q]));
-    const todos = [...c, ...d], md = todos.reduce((a, b) => a + b) / 95, dp = Math.sqrt(todos.reduce((a, x) => a + (x - md) ** 2, 0) / 95);
-    expect(cvComposto(variabilidadeConsumo(m, c.map((_, i) => `d${i}`)), d)).toBeCloseTo(dp / md, 9);
-    expect(cvComposto({ media: 0, desvio: 0, n: 90 }, [0])).toBeNull();
+  it('com menos de 5 dias de consumo em 90 usa o fator da faixa média; com 5 calcula pelo consumo', () => {
+    const a = roda(4), b = roda(5), z = roda(0);
+    for (const x of [a, z]) { expect(x.varOrigem).toBe('neutra'); expect(x.hml).toBe('M'); expect(x.fatorVar).toBe(pf.varM); }
+    expect(a.consumo!.dias).toBe(4); expect(z.taxaVariabilidade).toBe(0);
+    expect(b.varOrigem).toBe('consumo'); expect(b.hml).toBe('H'); expect(b.taxaVariabilidade).toBeCloseTo(b.consumo!.desvio / b.consumo!.media, 9);
   });
-  it('compõe com menos de 27 dias de consumo em 90; com 27 usa só o consumo', () => {
-    const a = roda(26), b = roda(27);
-    expect(a.varOrigem).toBe('composta'); expect(a.consumo!.dias).toBe(26); expect(a.taxaVariabilidade).not.toBeCloseTo(a.consumo!.desvio / a.consumo!.media, 6);
-    expect(b.varOrigem).toBe('consumo'); expect(b.taxaVariabilidade).toBeCloseTo(b.consumo!.desvio / b.consumo!.media, 9);
+  it('a demanda futura não muda a variabilidade', () => {
+    expect(roda(20, { dem: [] }).taxaVariabilidade).toBe(roda(20).taxaVariabilidade);
   });
   it('o mínimo é do planejador na unidade e no desacoplamento, e o de outro planejador não interfere', () => {
-    expect(roda(20, { matriz: [linha('505', 0.2)] }).varOrigem).toBe('consumo');
-    expect(roda(20, { matriz: [linha('506', 0.2)] }).varOrigem).toBe('composta');
-    expect(roda(30, { matriz: [linha('505', 0.5)] }).varOrigem).toBe('composta');
+    expect(roda(20, { matriz: [linha('505', 0.3)] }).varOrigem).toBe('neutra');
+    expect(roda(20, { matriz: [linha('506', 0.3)] }).varOrigem).toBe('consumo');
   });
-  it('sem consumo usa a carteira, sem demanda usa o consumo, e base antiga sem contagem de dias não compõe', () => {
-    expect(roda(0).varOrigem).toBe('carteira'); expect(roda(10, { dem: [] }).varOrigem).toBe('consumo');
-    expect(roda(10, { corta: true }).varOrigem).toBe('consumo');
+  it('base antiga sem a contagem de dias só usa o neutro quando não há consumo', () => {
+    expect(roda(3, { corta: true }).varOrigem).toBe('consumo'); expect(roda(0, { corta: true }).varOrigem).toBe('neutra');
   });
-  it('a demanda entra em dias corridos: fim de semana zero, dia bloqueado fora e só a demanda do horizonte', () => {
-    const dem = new Map([['2026-12-18', 20], ['2026-12-19', 99], ['2026-12-22', 30]]);
-    expect(demandaCorrida(hoje, ['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-24'], dem, new Set(['2026-12-23']))).toEqual([20, 0, 0, 0, 30, 0]);
+  it('na calibração o item neutro fica sempre na faixa média, com qualquer limite proposto', () => {
+    const rows = [...grupo({ np: np4(1.2, 1.3, 1.4, 1.5), tx: 1.5 }), ...grupo({ vo: 'n', am: 2, tx: 9, np: undefined, nd: 2 }, 3).map((r) => ({ ...r, m: 'N' + r.m }))];
+    const [g] = calibraGrupos(rows, cfg, meta);
+    expect(g.av.cl.M).toBe(3); expect(g.ap!.cl.M).toBeGreaterThanOrEqual(3); expect(g.av.medidos).toBe(12);
+    const n = itemDoGrupo(rows[12], g, 0.9); expect([n.ca, n.cp]).toEqual(['M', 'M']);
+    const so = calibraGrupos(grupo({ vo: 'n', am: 3, tx: 0 }), cfg, meta)[0];
+    expect(Object.values(so.prop ?? pf).every((v) => v === undefined || Number.isFinite(v as number))).toBe(true);
   });
   it('aplicar a proposta da calibração mantém o mínimo do planejador', () => {
     const matriz = [{ unidade: 'A', tipoMaterial: 'MANUFATURADO', planejador: '505', ...pf, amostras: 0.4 }];

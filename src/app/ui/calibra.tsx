@@ -83,7 +83,7 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
     const o = { med: 0, itens: 0, p0: 0, p1: 0, e0: 0, e1: 0, fis: 0, est: 0, comp: 0, H: 0, L: 0, M: 0 };
     for (const g of view) {
       const n = aplicavel(g) ? g.ap! : g.av;
-      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados; o.fis += g.fisico; o.comp += g.rows.filter((r) => r.vo === 'm').length;
+      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados; o.fis += g.fisico; o.comp += g.rows.filter((r) => r.vo === 'n').length;
       o.H += g.av.cl.H; o.M += g.av.cl.M; o.L += g.av.cl.L;
     }
     return o;
@@ -144,7 +144,7 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
           <div class="v-g"><span>Com a proposta</span><b title={brl0.format(t.e1)}>{brlC.format(t.e1)}</b><small>{sinalR(t.e1 - t.e0)} ante hoje</small></div>
         </div></div>
         <div class="vg"><h3>Variabilidade do consumo</h3><div class="vrow">
-          <div><span>Baixa · média · alta</span><b>{t.itens ? `${pct(t.L / t.itens)} · ${pct(t.M / t.itens)} · ${pct(t.H / t.itens)}` : '·'}</b><small>dos itens, nas faixas atuais{t.comp > 0 && `; ${nf0.format(t.comp)} com pouco consumo juntam a demanda`}</small></div>
+          <div><span>Baixa · média · alta</span><b>{t.itens ? `${pct(t.L / t.itens)} · ${pct(t.M / t.itens)} · ${pct(t.H / t.itens)}` : '·'}</b><small>dos itens, nas faixas atuais{t.comp > 0 && <>; {nf0.format(t.comp)} na média por <button type="button" class="link" onClick={() => ctx.nav('planejamento', { 'p.u': f.u, 'p.t': f.t, 'p.pl': f.pl, 'p.z': '', 'p.sit': 'neutro' })}>fator neutro</button></>}</small></div>
           <div><span>Mudaram de classe</span><b>{antes ? nf0.format(tm.s + tm.d) : '·'}</b><small>{antes ? `${nf0.format(tm.s)} subiram, ${nf0.format(tm.d)} desceram desde ${fd(ant!.hoje)}` : ant ? 'lendo a rodada anterior…' : 'sem rodada anterior'}</small></div>
         </div></div>
       </div>
@@ -215,6 +215,7 @@ function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
   const ap = aplicavel(g), tres = tresFaixas(g.rows.map((r) => r.dlt));
   const fora = useMemo(() => g.rows.map((r) => itemDoGrupo(r, g, meta.nivel)).filter((x) => (ap ? x.okP : x.okA) === false)
     .sort((a, b) => (b.rn! - (ap ? b.rp! : b.ra)) * (b.r.pu || 0) - (a.rn! - (ap ? a.rp! : a.ra)) * (a.r.pu || 0)), [g, meta.nivel]);
+  const neu = useMemo(() => g.rows.filter((r) => r.vo === 'n').sort((a, b) => b.tor * (b.pu || 0) - a.tor * (a.pu || 0)), [g]);
   return (
     <div class="cdet">
       <p>{EXPL[g.sit]}</p>
@@ -227,12 +228,18 @@ function Detalhe({ g, meta, ctx }: { g: GrupoCal; meta: MetaCal; ctx: Ctx }) {
         {g.aduCons != null && (g.aduCons < 0.8 || g.aduCons > 1.25) && <li>A ADU da carteira é {pct(g.aduCons)} do consumo médio real, a custo. Faixas e fatores não corrigem essa diferença; ela pede ajuste de ADU.</li>}
       </ul>
       {ap && <Transicao g={g} ctx={ctx} />}
+      {neu.length > 0 && <>
+        <h4>{nf0.format(neu.length)} {neu.length === 1 ? 'item está' : 'itens estão'} com fator neutro, por falta de consumo</h4>
+        <table class="plan"><thead><tr><th>Item</th><th class="n">Dias com consumo em 90</th><th class="n">ADU</th><th class="n">Vermelho hoje</th><th class="n">Estoque</th></tr></thead>
+          <tbody>{neu.slice(0, FORA).map((r) => <tr key={r.m}><td><button type="button" class="link" onClick={() => ctx.open(r.m)}>{cod(r.m)}</button> <span class="note">{r.d}</span></td><td class="n">{nf0.format(r.am ?? 0)}</td><td class="n">{nc(r.adu, 1)}</td><td class="n">{nc(r.tor)}</td><td class="n">{nc(r.est)}</td></tr>)}</tbody></table>
+        {neu.length > FORA && <p class="note">Os {FORA} de maior vermelho em reais. Há mais {nf0.format(neu.length - FORA)}.</p>}
+      </>}
       {fora.length > 0 && <>
         <h4>{nf0.format(fora.length)} {fora.length === 1 ? 'item fica' : 'itens ficam'} fora da proteção{ap ? ' mesmo com a proposta' : ''}</h4>
         <table class="plan"><thead><tr><th>Item</th><th class="n">Variabilidade (CV)</th><th class="n">DLT</th><th class="n">Vermelho hoje</th>{ap && <th class="n">Na proposta</th>}<th class="n">O consumo exige</th></tr></thead>
           <tbody>{fora.slice(0, FORA).map((x) => <tr key={x.r.m}>
             <td><button type="button" class="link" onClick={() => ctx.open(x.r.m)}>{cod(x.r.m)}</button> <span class="note">{x.r.d}</span></td>
-            <td class="n">{nf.format(x.r.tx)}</td><td class="n">{nf.format(x.r.dlt)}</td><td class="n">{nc(x.ra)}</td>{ap && <td class="n">{nc(x.rp!)}</td>}<td class="n"><b>{nc(x.rn!)}</b></td>
+            <td class="n">{x.r.vo === 'n' ? 'neutra' : nf.format(x.r.tx)}</td><td class="n">{nf.format(x.r.dlt)}</td><td class="n">{nc(x.ra)}</td>{ap && <td class="n">{nc(x.rp!)}</td>}<td class="n"><b>{nc(x.rn!)}</b></td>
           </tr>)}</tbody></table>
         {fora.length > FORA && <p class="note">Os {FORA} de maior falta em reais. Há mais {nf0.format(fora.length - FORA)}.</p>}
       </>}

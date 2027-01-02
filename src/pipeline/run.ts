@@ -10,7 +10,7 @@ import {
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
 } from '../engine';
 import type { OrdensAbertas } from './loaders';
-import { cvComposto, variabilidadeConsumo } from './bigsheet';
+import { variabilidadeConsumo } from './bigsheet';
 import { dedupCadastro, statusOk, tercPorEstrutura } from './regras';
 
 export interface PilotInputs {
@@ -58,8 +58,8 @@ export interface PilotRow extends BufferResult {
   nipsLista: Array<{ n: string; d: string; q: number }>;
   /** Quantidade com data de entrega antes da data de referência (NIPs, OPs, OCs); OP/OC null sem relatórios de ordens. */
   atrasos: { nip: number; op: number | null; oc: number | null };
-  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias), consumo composto com a demanda (poucos dias de consumo) ou carteira (sem consumo no período / sem arquivo). */
-  varOrigem: 'consumo' | 'composta' | 'carteira';
+  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias), neutra (sem dias de consumo suficientes: fator da faixa média) ou carteira (carga sem o arquivo de consumo). */
+  varOrigem: 'consumo' | 'neutra' | 'carteira';
   /** ADU calculado pela carteira (sem DAF) e ADU fixa usada no lugar dele (null se não houver). */
   aduCalc: number; aduFixa: number | null;
   /** Terceirizado pela estrutura (filho imediato na lista); null sem lista. */
@@ -175,12 +175,9 @@ export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
     const vc = bi.cons;
-    // Poucos dias com consumo: a variabilidade sai do consumo e da demanda do horizonte juntos. Sem demanda, não há o que compor.
-    let cvItem = vc?.cv ?? null, varOrigem: 'consumo' | 'composta' | 'carteira' = cvItem != null ? 'consumo' : 'carteira';
-    if (cvItem != null && vc!.dias != null && vc!.n && serie.length && vc!.dias < (g?.amostras ?? AMOSTRAS_PADRAO) * vc!.n - 1e-9) {
-      cvItem = cvComposto({ media: vc!.media, desvio: vc!.desvio, n: vc!.n }, demandaCorrida(hoje, horizontes.get(hk)!, byDay!, inp.bloqueados));
-      varOrigem = 'composta';
-    }
+    // Sempre pelo consumo (Eduardo, 01/01/2027): sem dias de consumo suficientes, fator neutro e item destacado para consulta.
+    const neutra = !!vc && (vc.cv == null || (vc.dias != null && vc.n ? vc.dias < (g?.amostras ?? AMOSTRAS_PADRAO) * vc.n - 1e-9 : false));
+    const varOrigem: PilotRow['varOrigem'] = !vc ? 'carteira' : neutra ? 'neutra' : 'consumo';
     const base0 = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
       ordens: bi.ord, nipsLista: bi.nl,
       atrasos: {
@@ -195,24 +192,10 @@ export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
       ltFab: it.ltFab, ltNest: it.ltNest, ltTerc: it.ltTerc, cicloDdmrp: it.cicloDdmrp, tem: it.tem, pep: it.pep, ltPmp: it.ltPmp,
       moq: it.moq, loteMultiplo: it.loteMultiplo, cicloDesejado: it.cicloDesejado,
-      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: cvItem != null ? cvItem : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
+      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, varNeutra: neutra, taxaVar: vc ? vc.cv ?? 0 : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
       estoque: e, ordensAbertas: n, demandaQualificada: 0,
     }, g);
     out.push({ ...b, ...base0, ...(base.janela && bi.cd ? { necessidade: necessidadeItem(bi.cd, base.janela, dltDias, p.tipoDia, it.moq, it.cicloDesejado) } : {}) });
-  }
-  return out;
-}
-
-/**
- * Demanda do horizonte do ADU dia a dia, em dias corridos como o consumo: fim de semana vale zero e dia bloqueado do calendário sai.
- * Só entra a demanda dos dias do horizonte, a mesma do ADU.
- */
-export function demandaCorrida(hoje: Date, horizonte: string[], byDay: Map<string, number>, bloqueados: Set<string>): number[] {
-  const hz = new Set(horizonte), fim = horizonte[horizonte.length - 1], out: number[] = [];
-  for (let t = hoje.getTime() + 86_400_000; fim; t += 86_400_000) {
-    const k = new Date(t).toISOString().slice(0, 10);
-    if (k > fim) break;
-    if (!bloqueados.has(k)) out.push(hz.has(k) ? Math.max(0, byDay.get(k) ?? 0) : 0);
   }
   return out;
 }
