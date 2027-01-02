@@ -18,7 +18,7 @@
  *  proc/{dia}/ver/{v}         { params: VerParams }; proc/{dia}/ver/{v}/res/{n}  { rows: Res[] }
  *  pend/{tipo__material}      Pend: pendência da carga (planejadores atualizam)
  */
-const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario', 'adufixa'];
+const CFG: Array<keyof Config> = ['base', 'matriz', 'grupos', 'limites', 'daf', 'calendario', 'adufixa', 'calib'];
 const cfgDoc = (k: keyof Config) => `cfg/${k === 'base' ? 'perfis' : k}`;
 import { HIST_V, toHist, type HistRow } from './hist';
 import type { Pend, ProcMeta, Res, VerMeta, VerParams } from './proc';

@@ -10,9 +10,9 @@ export function calcAdu(i: ItemInput): { adu: number; desv: number } {
   return { adu: i.mediaCarteira + i.mediaConsumo, desv: i.desvCarteira + i.desvConsumo };
 }
 
-export function classifyVariability(taxa: number, adu: number, g: GroupProfile): { hml: HML; fator: number } {
+export function classifyVariability(taxa: number, adu: number, g: GroupProfile, neutra = false): { hml: HML; fator: number } {
   let hml: HML = 'M';
-  if (adu > 0) hml = taxa < g.varLimInf ? 'L' : taxa > g.varLimSup ? 'H' : 'M';
+  if (adu > 0 && !neutra) hml = taxa < g.varLimInf ? 'L' : taxa > g.varLimSup ? 'H' : 'M';
   const fator = hml === 'L' ? g.varL : hml === 'H' ? g.varH : g.varM;
   return { hml, fator };
 }
@@ -29,7 +29,7 @@ export function calcBuffer(i: ItemInput, g: GroupProfile): BufferResult {
   const { adu, desv } = calcAdu(i);
   const aduAj = adu * i.daf;
   const taxa = i.taxaVar ?? (adu > 0 ? desv / adu : 0);
-  const v = classifyVariability(taxa, aduAj, g);
+  const v = classifyVariability(taxa, aduAj, g, i.varNeutra);
   const l = classifyLeadTime(dlt, g);
 
   const y = aduAj * dlt;

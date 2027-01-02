@@ -12,7 +12,7 @@ Motor de cálculo DDMRP construído do zero, com piloto na Bruning.
 | --- | --- |
 | DLT | LT FAB + LT NEST + LT TERC + Ciclo DDMRP + TEM + PEP + LT PMP |
 | ADU | (média carteira + média consumo) × DAF |
-| Variabilidade | desvio / ADU; L se < VAR LIM INF, H se > VAR LIM SUP, senão M; ADU = 0 → M |
+| Variabilidade | CV do consumo real diário, 90 dias corridos, zeros incluídos (ver abaixo); L se < VAR LIM INF, H se > VAR LIM SUP, senão M; ADU = 0 → M |
 | Lead time | S se DLT ≤ DLT LIM INF, L se DLT > DLT LIM SUP, senão M |
 | Zonas | Y = ADU×DLT; R1 = Y×fator LT; R2 = R1×fator var; G = máx(MOQ, ADU×ciclo desejado, R1), 0 sem ADU |
 | Fluxo líquido | estoque + NIPs |
@@ -59,3 +59,14 @@ npm test
 npx tsx scripts/parity.ts "C:\caminho\para\09.12.2026 - DDPMP"
 ```
 Os arquivos de dados da empresa não entram no repositório.
+
+## Variabilidade do item (Eduardo, 01/01/2027)
+- Sempre pelo consumo real: desvio ÷ média do consumo diário, nos 90 dias corridos até a véspera, com zero nos dias sem consumo. A demanda futura não entra.
+- Sem dias de consumo suficientes, o item usa o fator neutro, que é o da faixa média do perfil, e aparece com a marca "var. neutra" em Disparos, Planejamento (com filtro), ficha e Calibração. O mínimo é campo do perfil (`amostras`), por unidade × desacoplamento × planejador, com padrão de 5% (ao menos 5 dias em 90). Bases gravadas sem a contagem de dias só usam o neutro quando não há consumo nenhum.
+
+## Calibração dos parâmetros (Eduardo, 31/12/2026)
+- Necessidade do item: menor vermelho ÷ amarelo que atende de 50 a 99% do consumo direto do estoque, repetindo o consumo diário (consumo.xlsx, até 180 dias corridos). Sem consumo diário guardado, ou com janela menor que dois lead times, é estimada por média e desvio. Menos de 5 dias com consumo = sem histórico.
+- Proposta por unidade × ponto × planejador: faixas e fatores de menor estoque médio (vermelho + verde/2) que protegem a parcela-meta dos itens (padrão 80% do consumo em 80% dos itens, decisão do Eduardo de 01/01/2027; os dois percentuais são digitados na tela para simular e salvos em cfg/calib), dentro dos intervalos de Orlicky, 3ª ed. (2011), fig. 24-12 e 24-13. Menos de 10 itens com histórico: usa os itens da unidade × ponto, depois do ponto.
+- A proposta sempre tem curto, médio e longo com itens (Eduardo, 01/01/2027), com ao menos 5% dos itens em cada faixa quando os DLTs permitem. Exige três DLTs diferentes e o maior ao menos o dobro do menor; com DLTs iguais ou próximos, a faixa vazia é permitida, sem pular do curto para o longo.
+- Transição (Eduardo, 01/01/2027): no momento zero o estoque e as NIPs não mudam, só as camadas. A tela mostra o disparo da primeira rodada com os parâmetros atuais e com a proposta e, onde o topo do amarelo desce, em quantos dias corridos o fluxo encosta nele: (fluxo líquido − topo do amarelo) ÷ consumo médio real de 90 dias, ou ADU da carteira quando não há consumo.
+- A cada carga ou recálculo o processo guarda a verificação (planejadores inadequados e itens que mudaram de classe). Nada muda no cadastro sem confirmação.

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import {
-  ST_EXEC, ST_PLAN, aggZero, agrupa, diasDe, faixaEstoque, snapshot, somaAgg,
+  ST_EXEC, ST_PLAN, aggZero, agrupa, diasDe, faixaEstoque, seAtual, snapshot, somaAgg,
   type Agg, type AppRow, type Snapshot,
 } from '../model';
 import type { Ctx } from './ctx';
@@ -17,11 +17,11 @@ const dd = (v: number, adu: number) => { const d = diasDe(v, adu); return d == n
 const ORDEM_T = ['MATERIA-PRIMA', 'TERCERIZADO', 'MANUFATURADO', 'PRODUTO-PRONTO', 'CONSUMIVEL'];
 const ordT = (a: string, b: string) => ((ORDEM_T.indexOf(a) + 99) % 99) - ((ORDEM_T.indexOf(b) + 99) % 99) || a.localeCompare(b);
 
-/** Cores por status, na ordem de ST_PLAN / ST_EXEC (ruptura → sem buffer). */
+/** Cores por status, na ordem de ST_PLAN / ST_EXEC (ruptura → sem buffer); a posição 4 da execução está extinta. */
 const SC_PLAN = ['s-rup', 's-red', 's-yel', 's-grn', 's-blu', 's-gry'];
-const SC_EXEC = ['s-rup', 's-red', 's-yel', 's-grn', 's-yel2', 's-blu', 's-gry'];
+const SC_EXEC = ['s-rup', 's-red', 's-yel', 's-grn', '', 's-blu', 's-gry'];
 const NOME_PLAN = ['Ruptura', 'Risco', 'Baixo', 'Normal', 'Excesso', 'Sem buffer'];
-const NOME_EXEC = ['Ruptura', 'Crítico', 'Alerta inferior', 'OK', 'Alerta superior', 'Excesso', 'Sem buffer'];
+const NOME_EXEC = ['Ruptura', 'Crítico', 'Alerta inferior', 'OK', '', 'Excesso', 'Sem buffer'];
 void ST_PLAN; void ST_EXEC;
 
 type Sub = 'dash' | 'resumo' | 'unidades' | 'gerencial' | 'historico' | 'detalhe';
@@ -82,7 +82,7 @@ export function Analises({ ctx, exportar }: { ctx: Ctx; exportar: (name: string,
         : sub === 'historico' ? <Historico ctx={ctx} passa={passa} />
         : <Detalhe ctx={ctx} base={base} gruposDo={gruposDo} exportar={exportar} />}
       <p class="note">Valores = quantidade × custo unitário do SAP, item a item. Dias = valor ÷ consumo diário em valor (ADU × custo) do mesmo conjunto.
-        Segurança = vermelho; médio = vermelho + metade do verde; máximo = topo do verde. Banda do estoque físico: do vermelho (mínimo) até vermelho + metade do verde (máximo).</p>
+        Faixa do estoque físico: segurança (mínimo) = vermelho; médio = vermelho + metade do verde; máximo = vermelho + verde.</p>
     </section>
   );
 }
@@ -128,7 +128,7 @@ function Linha({ label, a }: { label: string; a: Agg }) {
       <td class="n">{brlc.format(v.adu)}<small>por dia</small></td>
       <td class="n">{brlc.format(v.r)}<small>{dd(v.r, v.adu)}</small></td>
       <td class="n">{brlc.format(v.alvo)}<small>{dd(v.alvo, v.adu)}</small></td>
-      <td class="n">{brlc.format(v.tog)}<small>{dd(v.tog, v.adu)}</small></td>
+      <td class="n">{brlc.format(v.r + v.g)}<small>{dd(v.r + v.g, v.adu)}</small></td>
       <td class={`n fx fx-${f}`} title={f === 'ok' ? 'Dentro da faixa ideal' : f === 'acima' ? 'Acima da faixa ideal' : 'Abaixo do estoque mínimo (TOR)'}>
         {brlc.format(v.est)}<small>{dd(v.est, v.adu)} · {f === 'ok' ? 'na faixa' : f}</small>
       </td>
@@ -139,7 +139,7 @@ function Linha({ label, a }: { label: string; a: Agg }) {
 /** Barra 100% empilhada de contagens de SKUs por status. */
 function Stack({ counts, cls, names }: { counts: number[]; cls: string[]; names: string[] }) {
   const tot = counts.reduce((a, b) => a + b, 0) || 1;
-  const ordem = [4, 3, 2, 1, 0, 5]; // excesso → ruptura, sem buffer por último
+  const ordem = counts.length > 6 ? [5, 3, 2, 1, 0, 6] : [4, 3, 2, 1, 0, 5]; // excesso → ruptura, sem buffer por último
   return (
     <div class="stk" role="img" aria-label={ordem.filter((i) => counts[i]).map((i) => `${names[i]} ${counts[i]}`).join(', ')}>
       {ordem.filter((i) => counts[i]).map((i) => {
@@ -154,7 +154,7 @@ function Legenda() {
   return (
     <div class="lgd">
       <span>Planejamento (fluxo líquido):</span>{[4, 3, 2, 1, 0, 5].map((i) => <span><i class={SC_PLAN[i]} />{NOME_PLAN[i]}</span>)}
-      <span class="sep">Execução (estoque físico):</span>{[4, 3, 2, 1, 0, 5].map((i) => <span><i class={SC_EXEC[i]} />{NOME_EXEC[i]}</span>)}
+      <span class="sep">Execução (estoque físico):</span>{[5, 3, 2, 1, 0, 6].map((i) => <span><i class={SC_EXEC[i]} />{NOME_EXEC[i]}</span>)}
     </div>
   );
 }
@@ -217,7 +217,7 @@ function BufferCol({ a }: { a: Agg }) {
 function Donut({ counts, cls, names }: { counts: number[]; cls: string[]; names: string[] }) {
   const tot = counts.reduce((a, b) => a + b, 0);
   const R = 34, C = 2 * Math.PI * R; let off = 0;
-  const ordem = [4, 3, 2, 1, 0, 5];
+  const ordem = counts.length > 6 ? [5, 3, 2, 1, 0, 6] : [4, 3, 2, 1, 0, 5];
   return (
     <div class="dn">
       <svg viewBox="0 0 90 90" role="img" aria-label={ordem.filter((i) => counts[i]).map((i) => `${names[i]} ${counts[i]}`).join(', ')}>
@@ -256,13 +256,13 @@ function Historico({ ctx, passa }: { ctx: Ctx; passa: (x: { u: string; t: string
       <p class="note">A visão histórica acumula uma fotografia a cada rodada publicada. {dias.length < 2 ? `Hoje há ${dias.length} dia; o gráfico ganha forma conforme as próximas cargas forem publicadas.` : `${dias.length} dias publicados.`}</p>
       <div class="hgrid">
         <Colunas titulo="Faixa de estoque esperada × estoque atual (R$)" dias={dias}
-          series={[['s-red', 'Crítico', (a) => a.v.r / 2], ['s-yel', 'Alerta inferior', (a) => a.v.r / 2], ['s-grn', 'Faixa esperada', (a) => a.v.g / 2], ['s-yel2', 'Alerta superior', (a) => a.v.g / 2]]}
+          series={[['s-red', 'Crítico', (a) => a.v.r / 2], ['s-yel', 'Alerta inferior', (a) => a.v.r / 2], ['s-grn', 'Faixa esperada', (a) => a.v.g]]}
           linha={['Estoque', (a) => a.v.est]} fmt={brl1.format} />
         <Colunas titulo="Status do buffer de planejamento (SKUs)" dias={dias}
           series={[4, 3, 2, 1, 0, 5].map((i) => [SC_PLAN[i], NOME_PLAN[i], (a: Agg) => a.sp[i]] as Serie)} fmt={nf0.format} />
         <Colunas titulo="Ordens sugeridas (R$)" dias={dias} series={[['s-blu', 'Ordens sugeridas', (a) => a.v.ordens]]} fmt={brl1.format} />
         <Colunas titulo="Status do buffer de execução (SKUs)" dias={dias}
-          series={[5, 4, 3, 2, 1, 0, 6].map((i) => [SC_EXEC[i], NOME_EXEC[i], (a: Agg) => a.se[i]] as Serie)} fmt={nf0.format} />
+          series={[5, 3, 2, 1, 0, 6].map((i) => [SC_EXEC[i], NOME_EXEC[i], (a: Agg) => seAtual(a.se)[i]] as Serie)} fmt={nf0.format} />
       </div>
     </>
   );

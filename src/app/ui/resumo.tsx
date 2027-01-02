@@ -18,7 +18,7 @@ const MET: Array<{ k: Met; nome: string; dica: string; cls: string; g: 'plan' | 
   { k: 'disp', nome: 'Disparo no amarelo', dica: 'Quanto do amarelo os disparos consomem: (disparo − verde) × custo ÷ amarelo × custo, nos itens com disparo. Valor = excedente além do verde × custo.', cls: 'mb-yel', g: 'plan' },
   { k: 'ade', nome: 'Aderência ao plano', dica: '1 − desvio ÷ planejado, a custo (planejado = NIPs abertas + disparo). Valor = potencial de corte.', cls: 'mb-grn', g: 'plan' },
   { k: 'crit', nome: 'Críticos na execução', dica: 'Itens com estoque abaixo da metade do vermelho (ou zerado) ÷ itens com buffer. Valor = falta até o estoque mínimo × custo.', cls: 'mb-red', g: 'exec' },
-  { k: 'exc', nome: 'Excesso na execução', dica: 'Itens com estoque acima do TOG da execução (vermelho + verde) ÷ itens com buffer. Valor = estoque acima desse limite × custo.', cls: 'mb-blu', g: 'exec' },
+  { k: 'exc', nome: 'Excesso na execução', dica: 'Itens com estoque acima do máximo da execução (vermelho + verde) ÷ itens com buffer. Valor = estoque acima desse limite × custo.', cls: 'mb-blu', g: 'exec' },
 ];
 
 const GN = { plan: 'Planejamento', exec: 'Execução' };

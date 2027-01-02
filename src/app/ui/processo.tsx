@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AjusteCad, AppRow, Config, ItemEdit } from '../model';
 import { ajDaVersao, difParams, mergePend, toRes, verKpi, verParams, zonaRes, type ProcMeta, type Res, type VerKpi, type VerParams } from '../proc';
+import { verifica, type VerificaCal } from '../calibra';
 import type { Store } from '../store';
+import { setPrevia } from './calibra';
 import { NEED, OPT, Inconsist } from './carga';
 import { Pager, ZL, cod, fd, fdt, nf0, today } from './parts';
 import { brlC, brl0 } from './views';
@@ -101,6 +103,17 @@ export function Processo({ store, config, items, me, name, motor, publish, share
     return m;
   };
 
+  /** Confere a variabilidade e os parâmetros contra o consumo; compara com a última rodada publicada antes deste dia. */
+  const conferir = async (hojeP: string, rows: AppRow[]): Promise<VerificaCal | undefined> => {
+    try {
+      say('Conferindo a variabilidade e os parâmetros…');
+      const ant = (await store.listRuns()).filter((r) => r.hoje < hojeP).sort((a, b) => b.hoje.localeCompare(a.hoje))[0];
+      const v = verifica(rows, config, ant ? { ref: ant.hoje, rows: await store.loadRun(ant.id) } : null);
+      setPrevia({ hoje: hojeP, rows });
+      return v;
+    } catch { return undefined; } // a conferência não pode derrubar a carga
+  };
+
   /** Abre o processo do dia: lê os relatórios, guarda a base e o log (pendências), calcula e salva a versão 1. */
   const abrir = () => { const existe = procs.find((p) => p.id === hoje); if (existe) confirma(`Já existe um processo de ${fd(hoje)} com ${existe.versoes.length} versões. Substituir pela nova carga?`, abrir2); else abrir2(); };
   const abrir2 = () => run(async () => {
@@ -121,8 +134,10 @@ export function Processo({ store, config, items, me, name, motor, publish, share
     const mud = mergePend(await store.listPend(), lg, hoje, me);
     await store.putPend(mud, (d, t) => say(`Gravando as pendências… ${d} de ${t}`));
     await store.updateProc(meta.id, { log: cont });
+    const calib = await conferir(hoje, r.rows);
+    if (calib) await store.updateProc(meta.id, { calib });
     say('Salvando a versão 1…');
-    await salvarVersao({ ...meta, log: cont }, r.rows, params, 'Versão 1 · carga');
+    await salvarVersao({ ...meta, log: cont, ...(calib ? { calib } : {}) }, r.rows, params, 'Versão 1 · carga');
     setLog(lg);
     await refresh(meta.id);
     setTrab(null);
@@ -133,6 +148,8 @@ export function Processo({ store, config, items, me, name, motor, publish, share
     const b = await garanteBase(proc);
     const { p, aj } = await paramsAtuais(b.aj);
     const r = await calcular(proc, p, aj);
+    const calib = await conferir(proc.hoje, r.rows);
+    if (calib) { const m = await store.updateProc(proc.id, { calib }); setProcs((l) => l.map((x) => (x.id === m.id ? m : x))); }
     setTrab({ rows: r.rows, params: p, kpi: verKpi(r.rows) });
     say(`Recalculado com os parâmetros atuais (${nf0.format(r.rows.length)} itens). Salve como versão para guardar.`);
   });
@@ -153,7 +170,7 @@ export function Processo({ store, config, items, me, name, motor, publish, share
     const ver = await loadVer(proc, n);
     const aj = ajDaVersao(b.aj, ver.params);
     const r = await calcular(proc, ver.params, aj);
-    await publish(proc.hoje, r.rows, (s) => say(s));
+    await publish(proc.hoje, r.rows, (s) => say(s)); setPrevia(null);
     const m = await store.updateProc(proc.id, { estado: 'final', final: n, finalAt: new Date().toISOString(), finalBy: me });
     setProcs(procs.map((x) => (x.id === m.id ? m : x)));
   });
@@ -229,6 +246,7 @@ export function Processo({ store, config, items, me, name, motor, publish, share
             </>}
           </div>
           {proc.log && <p class="note">Carga: {Object.entries(proc.log).map(([k, v]) => `${nf0.format(v)} ${k === 'status' ? 'fora por status' : k === 'semCadastro' ? 'sem cadastro SAP' : k === 'duplicado' ? 'duplicados' : k === 'demandaSemEstrutura' ? 'com demanda sem estrutura' : k === 'demandaSemCadastro' ? 'com demanda sem cadastro' : k === 'dltZero' ? 'com DLT zero' : k === 'semPerfil' ? 'sem perfil' : k}`).join(' · ')} (ver Pendências).</p>}
+          {proc.calib && <Conferencia v={proc.calib} />}
           <div class="scroll"><table class="vert">
             <thead>
               <tr><th>Indicador</th>{cols.map((c) => <th class={`n ${c.final ? 'fin' : ''} ${c.n === TRAB ? 'trab' : ''} ${emCmp(c.n) ? 'cmp' : ''}`}>
@@ -257,6 +275,16 @@ export function Processo({ store, config, items, me, name, motor, publish, share
       </section>
     </>
   );
+}
+
+/** Aviso da carga: planejadores com parâmetros que não servem ao consumo atual e itens que mudaram de classe. */
+function Conferencia({ v }: { v: VerificaCal }) {
+  const ruins = v.baixo + v.alto;
+  return <div class={ruins ? 'callout' : 'note'}><span>
+    <b>Parâmetros:</b> {ruins ? <>{nf0.format(ruins)} de {nf0.format(v.grupos)} combinações de planejador e ponto estão inadequadas ao consumo ({nf0.format(v.baixo)} protegem de menos, {nf0.format(v.alto)} guardam estoque além do necessário).</> : `nenhuma das ${nf0.format(v.grupos)} combinações de planejador e ponto pede troca de faixas.`}
+    {v.item > 0 && ` ${nf0.format(v.item)} pedem revisão item a item.`}
+    {v.mud && v.ref && ` Desde ${fd(v.ref)}, ${nf0.format(v.mud.subiram)} itens subiram e ${nf0.format(v.mud.desceram)} desceram de classe de variabilidade.`}
+  </span> <a href="#calibracao">Abrir a Calibração</a></div>;
 }
 
 const PS = 100;

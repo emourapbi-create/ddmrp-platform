@@ -4,6 +4,7 @@
  * Puro: sem DOM e sem banco, para rodar em teste, no navegador e depois num servidor.
  */
 import type { PilotRow } from '../pipeline/run';
+import { AMOSTRAS_PADRAO } from '../engine';
 import type { GroupProfile, ItemParams, MatrixProfile, ProfileSource } from '../engine';
 
 export type Zona = 'VERMELHO' | 'AMARELO' | 'VERDE' | 'EXCESSO';
@@ -23,10 +24,12 @@ export interface AppRow {
   pl: string; po: ProfileSource | ''; alt: string[];
   /** Componentes do DLT: LT fab, nest, terc, ciclo DDMRP, TEM, PEP, LT PMP. */
   lt: number[];
-  /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H); taxa de variabilidade. */
+  /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H), mínimo de dias com consumo (0 a 1); taxa de variabilidade. */
   pf: number[]; tx: number;
-  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'd' = carteira (sem consumo no período). cm = [média, desvio] diários do consumo. */
-  vo?: 'c' | 'd'; cm?: [number, number] | null;
+  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'n' = fator neutro (sem dias de consumo suficientes), 'd' = carteira (rodadas antigas, sem consumo no período). am = dias com consumo na janela de 90. cm = [média, desvio] diários do consumo. */
+  vo?: 'c' | 'n' | 'd'; am?: number; cm?: [number, number] | null;
+  /** Vermelho ÷ amarelo que o consumo real exige em cada nível de atendimento (NIVEIS); ne = estimado por média e desvio; nd = dias com consumo na janela. */
+  np?: number[]; ne?: 1; nd?: number;
   /** ADU calculado pela carteira (sem DAF e sem ADU fixa) e ADU fixa usada na rodada (sem DAF), se houver. */
   ac?: number; fx?: number | null;
   /** Terceirizado pela estrutura: algum filho imediato está na lista de terceirizados (1); ausente = não ou sem lista. */
@@ -41,6 +44,11 @@ export interface AppRow {
   od?: Array<[string, string, string, number, string]>;
 }
 
+/** Taxa de variabilidade para classificar: NaN no fator neutro, que cai sempre na faixa média do perfil. */
+export const cvClasse = (r: Pick<AppRow, 'vo' | 'tx'>) => (r.vo === 'n' ? NaN : r.tx);
+/** Por que o item está com fator neutro, para o destaque nas telas. */
+export const motivoNeutro = (r: Pick<AppRow, 'vo' | 'am'>) => (r.vo !== 'n' ? '' : `${r.am ? `Só ${r.am} ${r.am === 1 ? 'dia' : 'dias'} com consumo` : 'Nenhum consumo'} nos últimos 90 dias: a variabilidade não foi calculada e vale o fator da faixa média`);
+
 /** Grupo de planejamento: reúne planejadores MRP do SAP e os usuários que trabalham com eles. */
 export interface Grupo { id: string; nome: string; planejadores: string[]; usuarios: string[] }
 
@@ -53,8 +61,10 @@ export interface DafCad { m: string; f: number; ini: string; fim: string; u?: st
 export interface DiaBloqueado { d: string; obs?: string }
 /** ADU fixa (demanda arbitrada): substitui o ADU calculado do item enquanto vigente; o DAF continua valendo por cima. */
 export interface AduFixaCad { m: string; a: number; ini: string; fim: string; u?: string; obs?: string }
-export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[]; adufixa: AduFixaCad[] }
-export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [], adufixa: [] });
+/** Meta da calibração dos parâmetros: parcela do consumo atendida do estoque, parcela dos itens que a alcança e o que pode mudar. Uma linha só. */
+export interface MetaCal { nivel: number; itens: number; escopo: 'var' | 'tudo' }
+export interface Config { base: GroupProfile[]; matriz: MatrixProfile[]; grupos: Grupo[]; limites: LimiteDias[]; daf: DafCad[]; calendario: DiaBloqueado[]; adufixa: AduFixaCad[]; calib: MetaCal[] }
+export const emptyConfig = (): Config => ({ base: [], matriz: [], grupos: [], limites: [], daf: [], calendario: [], adufixa: [], calib: [] });
 /** ADU fixa vigente por material na data (com duas linhas vigentes vale a última). */
 export const aduFixaVigente = (list: AduFixaCad[], dia: string) => { const m = new Map<string, number>(); for (const x of list) if (dafSituacao(x as any, dia) === 'vigente' && x.a >= 0) m.set(x.m, x.a); return m; };
 /** Situação de uma linha de DAF na data: vigente, futura ou vencida. */
@@ -109,7 +119,9 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null, pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : r.varOrigem === 'neutra' ? 'n' : 'd', ...(r.consumo?.dias != null ? { am: r.consumo.dias } : {}), ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null,
+    ...(r.necessidade ? { nd: r.necessidade.dias, ...(r.necessidade.k ? { np: r.necessidade.k.map((x) => Math.ceil(x * 100) / 100) } : {}), ...(r.necessidade.estimado ? { ne: 1 as const } : {}) } : {}),
+    pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
     na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),
     od: [
       ...(r.nipsLista ?? []).map((x) => ['N', x.n, x.d, r2(x.q), ''] as [string, string, string, number, string]),
@@ -193,7 +205,7 @@ export function chunkRows(rows: AppRow[], maxBytes = 200_000): AppRow[][] {
 
 function pfOf(r: PilotRow): number[] {
   const g = r.perfil;
-  return g ? [g.dltLimInf, g.dltLimSup, g.dltS, g.dltM, g.dltL, g.varLimInf, g.varLimSup, g.varL, g.varM, g.varH] : [];
+  return g ? [g.dltLimInf, g.dltLimSup, g.dltS, g.dltM, g.dltL, g.varLimInf, g.varLimSup, g.varL, g.varM, g.varH, g.amostras ?? AMOSTRAS_PADRAO] : [];
 }
 
 /* ---------------- análise de impacto em valor ---------------- */
@@ -243,8 +255,11 @@ export function agrupaValor(rows: AppRow[], keys: (r: AppRow) => string[]): Map<
 
 /** Status do buffer de planejamento (pelo fluxo líquido). */
 export const ST_PLAN = ['RUPTURA', 'RISCO', 'BAIXO', 'NORMAL', 'EXCESSO', 'SEM BUFFER'] as const;
-/** Status do buffer de execução (pelo estoque físico). */
-export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA INF', 'OK', 'ALERTA SUP', 'EXCESSO', 'SEM BUFFER'] as const;
+/**
+ * Status do buffer de execução (pelo estoque físico). A posição 4 era o alerta superior, extinto em 31/12/2026
+ * (a faixa OK vai até R + G); fica reservada porque as fotografias do histórico guardam as contagens por posição.
+ */
+export const ST_EXEC = ['RUPTURA', 'CRITICO', 'ALERTA INF', 'OK', '', 'EXCESSO', 'SEM BUFFER'] as const;
 
 export function statusPlan(r: AppRow): number {
   if (r.err || !(r.tog > 0)) return 5;
@@ -261,22 +276,21 @@ export function statusExec(r: AppRow): number {
   if (r.est <= b.crit) return 1;
   if (r.est <= b.min) return 2;
   if (r.est <= b.max) return 3;
-  if (r.est <= b.tog) return 4;
   return 5;
 }
 
 /**
  * Banda de estoque da execução, a partir das camadas do planejamento (R = vermelho, G = verde):
- * crítico até R/2, alerta inferior até R (estoque mínimo), faixa ok até R + G/2 (estoque máximo permitido),
- * alerta superior até R + G (TOG da execução), excesso acima. Estoque médio de orientação = R + G/2.
+ * crítico até R/2, alerta inferior até R (estoque mínimo), faixa OK até R + G (estoque máximo), excesso acima.
+ * O estoque médio esperado, R + G/2, é o centro da faixa e serve de orientação (parecer DD-v01-01).
  */
 export interface BandaExec { crit: number; min: number; max: number; tog: number; medio: number }
 export function bandaExec(r: { tor: number; toy: number; tog: number }): BandaExec {
   const R = Math.max(0, r.tor), G = Math.max(0, r.tog - r.toy);
-  return { crit: R / 2, min: R, max: R + G / 2, tog: R + G, medio: R + G / 2 };
+  return { crit: R / 2, min: R, max: R + G, tog: R + G, medio: R + G / 2 };
 }
-export type StExec = 'ruptura' | 'critico' | 'alertaInf' | 'ok' | 'alertaSup' | 'excesso' | 'sem';
-export const ST_EXEC_KEY: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso', 'sem'];
+export type StExec = 'ruptura' | 'critico' | 'alertaInf' | 'ok' | 'excesso' | 'sem';
+export const ST_EXEC_KEY: StExec[] = ['ruptura', 'critico', 'alertaInf', 'ok', 'ok', 'excesso', 'sem'];
 /** Execução do item: status, % do TOG de execução, diferença para o estoque médio (qtd e R$). */
 export function execucao(r: AppRow) {
   const b = bandaExec(r);
@@ -286,8 +300,8 @@ export function execucao(r: AppRow) {
   return { b, st, pct: b.tog > 0 ? r.est / b.tog : NaN, dif, valor: dif * pu, valorAbs: Math.abs(dif) * pu, dias: r.adu > 0 ? dif / r.adu : null };
 }
 
-/** Estoque atual frente à faixa de execução (R .. R + G/2), em valor. */
-export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g / 2 ? 'acima' : 'ok');
+/** Estoque atual frente à faixa de execução (R .. R + G), em valor. */
+export const faixaEstoque = (v: Valor): 'abaixo' | 'ok' | 'acima' => (v.est < v.r ? 'abaixo' : v.est > v.r + v.g ? 'acima' : 'ok');
 
 /** Agregado de um conjunto: valores e contagens de status. */
 export interface Agg { v: Valor; sp: number[]; se: number[] }
@@ -295,6 +309,8 @@ export const aggZero = (): Agg => ({ v: valorZero(), sp: [0, 0, 0, 0, 0, 0], se:
 export function somaAgg(a: Agg, b: Agg): Agg {
   return { v: somaValor(a.v, b.v), sp: a.sp.map((x, i) => x + b.sp[i]), se: a.se.map((x, i) => x + (b.se[i] ?? 0)) };
 }
+/** Fotografias antigas separavam o alerta superior (R + G/2 a R + G), que hoje é OK: junta para a série ficar comparável. */
+export const seAtual = (se: number[]): number[] => se.map((x, i) => (i === 3 ? x + (se[4] ?? 0) : i === 4 ? 0 : x));
 export function aggItem(r: AppRow): Agg {
   const a = aggZero(); a.v = valorItem(r); a.sp[statusPlan(r)]++; a.se[statusExec(r)]++; return a;
 }

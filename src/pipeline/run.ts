@@ -3,7 +3,8 @@
  */
 import {
   aduFromDemand, buildItemMaster, calcBuffer, dailyDemand, explosionFactors, horizonDays,
-  nipsByItem, resolveDemandParams, stockByItem, applyItemParams, resolveProfile,
+  nipsByItem, resolveDemandParams, stockByItem, applyItemParams, resolveProfile, AMOSTRAS_PADRAO,
+  MIN_DIAS_CONSUMO, necessidadeDiaria, necessidadeEstimada,
   type MasterData, type MatrixProfile, type ProfileSource, matrixKey,
   type AjusteRow, type BomRow, type BufferResult, type CadastroRow, type DafRow, type GroupProfile,
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
@@ -28,6 +29,8 @@ export interface PilotInputs {
   consumo?: Map<string, Map<string, number>>;
   /** Janela da variabilidade pelo consumo, em dias corridos até a véspera da data de referência (padrão 90). */
   diasConsumo?: number;
+  /** Primeiro dia com dados no consumo.xlsx: a repetição do consumo não olha antes dele. */
+  consumoDesde?: string;
   /** ADU fixa vigente por material (cadastro Ajustes de ADU): substitui o ADU calculado; o DAF continua valendo. */
   aduFixa?: Map<string, number>;
   /** Lista de terceirizados (tercerizados.xlsx): marca o item cujo filho imediato na estrutura está na lista. */
@@ -55,14 +58,16 @@ export interface PilotRow extends BufferResult {
   nipsLista: Array<{ n: string; d: string; q: number }>;
   /** Quantidade com data de entrega antes da data de referência (NIPs, OPs, OCs); OP/OC null sem relatórios de ordens. */
   atrasos: { nip: number; op: number | null; oc: number | null };
-  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias) ou carteira (sem consumo no período / sem arquivo). */
-  varOrigem: 'consumo' | 'carteira';
+  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias), neutra (sem dias de consumo suficientes: fator da faixa média) ou carteira (carga sem o arquivo de consumo). */
+  varOrigem: 'consumo' | 'neutra' | 'carteira';
   /** ADU calculado pela carteira (sem DAF) e ADU fixa usada no lugar dele (null se não houver). */
   aduCalc: number; aduFixa: number | null;
   /** Terceirizado pela estrutura (filho imediato na lista); null sem lista. */
   terc: boolean | null;
   /** Média e desvio diários do consumo real na janela (null sem arquivo de consumo). */
-  consumo: { media: number; desvio: number } | null;
+  consumo: { media: number; desvio: number; dias?: number } | null;
+  /** Vermelho ÷ amarelo exigido pelo consumo real em cada nível (k null = poucos dias de consumo); ausente sem consumo diário. */
+  necessidade?: { k: number[] | null; dias: number; estimado: boolean };
   erro?: string;
 }
 
@@ -78,15 +83,20 @@ export interface BaseItem {
   est: number; nips: number;
   nl: Array<{ n: string; d: string; q: number }>;
   ord: OrdensAbertas | null;
-  cons: { media: number; desvio: number; cv: number | null } | null;
+  /** dias = dias com consumo na janela de n dias; ausente nas bases gravadas sem o consumo diário. */
+  cons: { media: number; desvio: number; cv: number | null; dias?: number; n?: number } | null;
   terc: boolean | null;
+  /** Consumo real diário na janela da calibração: [dia da janela, qtd], só dias com consumo; ausente sem arquivo. */
+  cd?: Array<[number, number]>;
 }
-export interface PilotBase { hoje: string; itens: BaseItem[] }
+export interface PilotBase { hoje: string; itens: BaseItem[]; /** Tamanho da janela da calibração, em dias corridos até a véspera. */ janela?: number }
 
 /** Dias de demanda guardados na base (corridos, a partir do dia seguinte): cobre horizontes de ADU de até ~140 dias úteis. */
 export const DIAS_BASE = 200;
+/** Janela do consumo diário guardado para calibrar os parâmetros (corridos, até a véspera). */
+export const DIAS_CALIBRA = 180;
 
-export function prepareBase(inp: Pick<PilotInputs, 'hoje' | 'cadastro' | 'ajustes' | 'estrutura' | 'carteira' | 'estoque' | 'kanban' | 'nips' | 'ordens' | 'consumo' | 'diasConsumo' | 'terceirizados'>): PilotBase {
+export function prepareBase(inp: Pick<PilotInputs, 'hoje' | 'cadastro' | 'ajustes' | 'estrutura' | 'carteira' | 'estoque' | 'kanban' | 'nips' | 'ordens' | 'consumo' | 'consumoDesde' | 'diasConsumo' | 'terceirizados'>): PilotBase {
   // V3: cadastro sem duplicados (maior validade) e só materiais com status válido.
   const cadastro = dedupCadastro(inp.cadastro).rows.filter((c) => statusOk(c.status));
   const noAjuste = new Set(inp.ajustes.map((a) => a.material));
@@ -101,6 +111,9 @@ export function prepareBase(inp: Pick<PilotInputs, 'hoje' | 'cadastro' | 'ajuste
   const d1 = new Date(inp.hoje.getTime() + DIAS_BASE * 86_400_000).toISOString().slice(0, 10);
   const nCons = inp.diasConsumo ?? 90;
   const diasCons = Array.from({ length: nCons }, (_, k) => new Date(inp.hoje.getTime() - (nCons - k) * 86_400_000).toISOString().slice(0, 10));
+  // Janela da calibração: até 180 dias, sem passar do começo do arquivo de consumo.
+  const passo = (k: string) => Math.round((inp.hoje.getTime() - Date.parse(k + 'T00:00:00Z')) / 86_400_000);
+  const janela = inp.consumo ? Math.max(1, Math.min(DIAS_CALIBRA, inp.consumoDesde ? passo(inp.consumoDesde) : nCons)) : 0;
   const itens: BaseItem[] = [];
   for (const c of cadastro) {
     if (!noAjuste.has(c.material)) continue;
@@ -112,9 +125,10 @@ export function prepareBase(inp: Pick<PilotInputs, 'hoje' | 'cadastro' | 'ajuste
       nl: (nipsLista.get(c.material) ?? []).map((x) => ({ n: x.nip ?? '', d: x.data ?? '', q: x.qtd })),
       ord: inp.ordens ? (inp.ordens.get(c.material) ?? { op: 0, opDD: 0, oc: 0, lista: [] }) : null,
       cons: vc, terc: tercSet ? tercSet.has(c.material) : null,
+      ...(janela ? { cd: [...(inp.consumo!.get(c.material) ?? [])].flatMap(([k, q]) => { const i = janela - passo(k); return i >= 0 && i < janela && q > 0 ? [[i, q] as [number, number]] : []; }).sort((a, b) => a[0] - b[0]) } : {}),
     });
   }
-  return { hoje: hojeK, itens };
+  return { hoje: hojeK, itens, ...(janela ? { janela } : {}) };
 }
 
 export type PilotParams = Pick<PilotInputs, 'ajustes' | 'grupos' | 'daf' | 'bloqueados' | 'aduOverride' | 'custo' | 'master' | 'aduFixa'>;
@@ -161,7 +175,9 @@ export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
     const vc = bi.cons;
-    const varOrigem: 'consumo' | 'carteira' = vc && vc.cv != null ? 'consumo' : 'carteira';
+    // Sempre pelo consumo (Eduardo, 01/01/2027): sem dias de consumo suficientes, fator neutro e item destacado para consulta.
+    const neutra = !!vc && (vc.cv == null || (vc.dias != null && vc.n ? vc.dias < (g?.amostras ?? AMOSTRAS_PADRAO) * vc.n - 1e-9 : false));
+    const varOrigem: PilotRow['varOrigem'] = !vc ? 'carteira' : neutra ? 'neutra' : 'consumo';
     const base0 = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
       ordens: bi.ord, nipsLista: bi.nl,
       atrasos: {
@@ -169,22 +185,35 @@ export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
         op: bi.ord ? bi.ord.lista.reduce((s, x) => s + (x.k === 'OP' && atrasada(x.d) ? x.q : 0), 0) : null,
         oc: bi.ord ? bi.ord.lista.reduce((s, x) => s + (x.k === 'OC' && atrasada(x.d) ? x.q : 0), 0) : null,
       },
-      varOrigem, aduCalc: a0.adu, aduFixa: fixa ?? null, terc: bi.terc, consumo: vc && { media: vc.media, desvio: vc.desvio } };
+      varOrigem, aduCalc: a0.adu, aduFixa: fixa ?? null, terc: bi.terc, consumo: vc && { media: vc.media, desvio: vc.desvio, ...(vc.dias != null ? { dias: vc.dias } : {}) } };
     if (!(dltDias > 0)) { out.push({ ...base0, erro: 'DLT zero: item sem lead time (fica fora do cálculo)' } as PilotRow); continue; }
     if (!g) { out.push({ ...base0, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
       ltFab: it.ltFab, ltNest: it.ltNest, ltTerc: it.ltTerc, cicloDdmrp: it.cicloDdmrp, tem: it.tem, pep: it.pep, ltPmp: it.ltPmp,
       moq: it.moq, loteMultiplo: it.loteMultiplo, cicloDesejado: it.cicloDesejado,
-      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: varOrigem === 'consumo' ? vc!.cv! : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
+      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, varNeutra: neutra, taxaVar: vc ? vc.cv ?? 0 : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
       estoque: e, ordensAbertas: n, demandaQualificada: 0,
     }, g);
-    out.push({ ...b, ...base0 });
+    out.push({ ...b, ...base0, ...(base.janela && bi.cd ? { necessidade: necessidadeItem(bi.cd, base.janela, dltDias, p.tipoDia, it.moq, it.cicloDesejado) } : {}) });
   }
   return out;
 }
 
-/** Base compacta para o banco: [material, …cadastro, demanda (dia relativo, qtd …), estoque, NIPs, lista de NIPs, ordens, consumo, terceirizado]. */
+/** Necessidade de vermelho do item pelo consumo diário. Com janela menor que dois prazos, a repetição diz pouco e vale a estimativa. */
+function necessidadeItem(cd: Array<[number, number]>, janela: number, dlt: number, tipoDia: string, moq: number, ciclo: number): NonNullable<PilotRow['necessidade']> {
+  if (cd.length < MIN_DIAS_CONSUMO) return { k: null, dias: cd.length, estimado: false };
+  const vals = new Array<number>(janela).fill(0);
+  for (const [i, q] of cd) vals[i] = q;
+  const media = vals.reduce((a, b) => a + b, 0) / janela;
+  // DLT e ciclo em dias úteis viram corridos, porque o consumo é por dia corrido.
+  const c = tipoDia === 'UTIL' ? 7 / 5 : 1, d = dlt * c, verde = Math.max(moq, media * c * ciclo);
+  if (janela >= 2 * d) return { k: necessidadeDiaria(vals, d, verde), dias: cd.length, estimado: false };
+  const desvio = Math.sqrt(vals.reduce((a, v) => a + (v - media) ** 2, 0) / janela);
+  return { k: necessidadeEstimada({ media, desvio, dlt: d, verde }), dias: cd.length, estimado: true };
+}
+
+/** Base compacta para o banco: [material, …cadastro, demanda (dia relativo, qtd …), estoque, NIPs, lista de NIPs, ordens, consumo, terceirizado, [janela, dia, qtd …] do consumo diário]. */
 export function packBase(b: PilotBase): unknown[][] {
   const t0 = Date.parse(b.hoje + 'T00:00:00Z');
   return b.itens.map((x) => {
@@ -193,7 +222,8 @@ export function packBase(b: PilotBase): unknown[][] {
       x.dem.flatMap(([k, q]) => [Math.round((Date.parse(k + 'T00:00:00Z') - t0) / 86_400_000), q]),
       x.est, x.nips, x.nl.flatMap((y) => [y.n, y.d, y.q]),
       x.ord ? [x.ord.op, x.ord.opDD, x.ord.oc, x.ord.lista.flatMap((o) => [o.k, o.n, o.d, o.q, o.x])] : null,
-      x.cons ? [x.cons.media, x.cons.desvio, x.cons.cv] : null, x.terc == null ? null : x.terc ? 1 : 0];
+      x.cons ? [x.cons.media, x.cons.desvio, x.cons.cv, ...(x.cons.dias != null ? [x.cons.dias, x.cons.n] : [])] : null, x.terc == null ? null : x.terc ? 1 : 0,
+      ...(b.janela && x.cd ? [[b.janela, ...x.cd.flatMap(([i, q]) => [i, Math.round(q * 1000) / 1000])]] : [])];
   });
 }
 export function unpackBase(hoje: string, rows: any[][]): PilotBase {
@@ -208,9 +238,11 @@ export function unpackBase(hoje: string, rows: any[][]): PilotBase {
       dem: groups(r[14] ?? [], 2, (g) => [day(g[0]), g[1]] as [string, number]),
       est: r[15], nips: r[16], nl: groups(r[17] ?? [], 3, (g) => ({ n: g[0], d: g[1], q: g[2] })),
       ord: r[18] ? { op: r[18][0], opDD: r[18][1], oc: r[18][2], lista: groups(r[18][3] ?? [], 5, (g) => ({ k: g[0], n: g[1], d: g[2], q: g[3], x: g[4] })) } : null,
-      cons: r[19] ? { media: r[19][0], desvio: r[19][1], cv: r[19][2] } : null,
+      cons: r[19] ? { media: r[19][0], desvio: r[19][1], cv: r[19][2], ...(r[19][3] != null ? { dias: r[19][3], n: r[19][4] } : {}) } : null,
       terc: r[20] == null ? null : !!r[20],
+      ...(r[21] ? { cd: groups(r[21].slice(1), 2, (g) => [g[0], g[1]] as [number, number]) } : {}),
     })),
+    ...(rows.find((r) => r[21]) ? { janela: rows.find((r) => r[21])![21][0] } : {}),
   };
 }
 

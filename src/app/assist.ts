@@ -129,7 +129,7 @@ export function detalhe(rows: AppRow[], dec: Map<string, Decision>, m: string) {
   const dm = r.dm.slice(0, 40);
   return {
     ...itemCurto(r, dec.get(r.m)), familia: r.fam, umb: r.umb, moq: r.moq, ciclo_dias: r.cd, data_entrega: r.de,
-    origem_perfil: r.po, taxa_variabilidade: r2(r.tx), origem_variabilidade: r.vo === 'c' ? 'consumo 90 dias' : r.vo === 'd' ? 'carteira' : null,
+    origem_perfil: r.po, taxa_variabilidade: r2(r.tx), origem_variabilidade: r.vo === 'c' ? 'consumo 90 dias' : r.vo === 'n' ? `fator neutro, da faixa média: só ${r.am ?? 0} dias com consumo em 90` : r.vo === 'd' ? 'carteira' : null,
     adu_calculado: r.ac ?? null, terceirizado: !!r.tc, motivo_decisao: dec.get(r.m)?.mot ?? null,
     ordens_abertas: (r.od ?? []).slice(0, 25).map(([k, n, d, qq, x]) => ({ tipo: k === 'N' ? 'NIP' : k === 'P' ? 'OP' : 'OC', numero: n, entrega: d, qtd: qq, obs: x })),
     demanda_horizonte_adu: dm,
@@ -146,7 +146,7 @@ const filtrosSchema = {
     planejador: { type: 'array', items: { type: 'string' }, description: 'Código do planejador MRP do SAP, ex. 505' },
     familia: { type: 'array', items: { type: 'string' } },
     zona: { type: 'array', items: { type: 'string', enum: ['VERMELHO', 'AMARELO', 'VERDE', 'EXCESSO', 'SEM BUFFER'] }, description: 'Zona do planejamento (fluxo líquido no buffer)' },
-    execucao: { type: 'array', items: { type: 'string', enum: ['ruptura', 'critico', 'alertaInf', 'ok', 'alertaSup', 'excesso', 'sem'] }, description: 'Status do estoque físico na banda de execução' },
+    execucao: { type: 'array', items: { type: 'string', enum: ['ruptura', 'critico', 'alertaInf', 'ok', 'excesso', 'sem'] }, description: 'Status do estoque físico na banda de execução' },
     aderencia: { type: 'array', items: { type: 'string', enum: ['abrir', 'ok', 'corte', 'sem'] }, description: 'abrir = ordens abertas a menos que o planejado; corte = ordens a mais' },
     com_disparo: { type: 'boolean' }, com_daf: { type: 'boolean' }, com_adu_fixa: { type: 'boolean' }, terceirizado: { type: 'boolean' },
     sem_custo: { type: 'boolean' }, nip_atrasada: { type: 'boolean' }, ordem_atrasada: { type: 'boolean', description: 'OP ou OC com entrega antes da data da rodada' },

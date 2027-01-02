@@ -8,6 +8,8 @@ export interface GroupProfile {
   dltLimInf: number; // DLT <= isto = S
   dltLimSup: number; // DLT > isto = L
   dltS: number; dltM: number; dltL: number;
+  /** Parcela mínima dos dias da janela com consumo (0 a 1) para calcular a variabilidade; abaixo, vale o fator neutro. Ausente = padrão. */
+  amostras?: number;
 }
 
 /** Entradas de um item já consolidadas (mestre + ajustes manuais + demanda/posição). */
@@ -28,6 +30,8 @@ export interface ItemInput {
   daf: number;            // fator de ajuste de demanda (1 = sem ajuste)
   /** Taxa de variabilidade já calculada (ex.: CV do consumo real de 90 dias); ausente = desvio ÷ ADU da carteira. */
   taxaVar?: number;
+  /** Sem consumo suficiente para calcular: usa o fator neutro, o da faixa média do perfil. */
+  varNeutra?: boolean;
   // Posição
   estoque: number;
   ordensAbertas: number;  // NIPs + OPs + OCs em aberto

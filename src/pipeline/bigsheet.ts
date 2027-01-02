@@ -145,10 +145,10 @@ export async function parseConsumoStream(data: ArrayBuffer | Uint8Array, desde: 
 }
 
 /** Média, desvio (populacional) e coeficiente de variação do consumo diário nos dias informados (sem consumo = 0; saldo negativo do dia = 0). */
-export function variabilidadeConsumo(byDay: Map<string, number> | undefined, dias: string[]): { media: number; desvio: number; cv: number | null } {
+export function variabilidadeConsumo(byDay: Map<string, number> | undefined, dias: string[]): { media: number; desvio: number; cv: number | null; dias: number; n: number } {
   const vals = dias.map((k) => Math.max(0, byDay?.get(k) ?? 0));
   const n = vals.length || 1;
   const media = vals.reduce((a, b) => a + b, 0) / n;
   const desvio = Math.sqrt(vals.reduce((a, v) => a + (v - media) ** 2, 0) / n);
-  return { media, desvio, cv: media > 0 ? desvio / media : null };
+  return { media, desvio, cv: media > 0 ? desvio / media : null, dias: vals.filter((v) => v > 0).length, n };
 }
