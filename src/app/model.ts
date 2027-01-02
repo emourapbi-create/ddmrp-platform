@@ -4,6 +4,7 @@
  * Puro: sem DOM e sem banco, para rodar em teste, no navegador e depois num servidor.
  */
 import type { PilotRow } from '../pipeline/run';
+import { AMOSTRAS_PADRAO } from '../engine';
 import type { GroupProfile, ItemParams, MatrixProfile, ProfileSource } from '../engine';
 
 export type Zona = 'VERMELHO' | 'AMARELO' | 'VERDE' | 'EXCESSO';
@@ -23,10 +24,10 @@ export interface AppRow {
   pl: string; po: ProfileSource | ''; alt: string[];
   /** Componentes do DLT: LT fab, nest, terc, ciclo DDMRP, TEM, PEP, LT PMP. */
   lt: number[];
-  /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H); taxa de variabilidade. */
+  /** Perfil efetivo: limites e fatores de DLT (inf, sup, S, M, L) e de variabilidade (inf, sup, L, M, H), mínimo de dias com consumo (0 a 1); taxa de variabilidade. */
   pf: number[]; tx: number;
-  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'd' = carteira (sem consumo no período). cm = [média, desvio] diários do consumo. */
-  vo?: 'c' | 'd'; cm?: [number, number] | null;
+  /** Origem da taxa de variabilidade: 'c' = consumo real (CV 90 dias), 'm' = consumo composto com a demanda (poucos dias com consumo), 'd' = carteira (sem consumo no período). am = dias com consumo na janela de 90. cm = [média, desvio] diários do consumo. */
+  vo?: 'c' | 'm' | 'd'; am?: number; cm?: [number, number] | null;
   /** Vermelho ÷ amarelo que o consumo real exige em cada nível de atendimento (NIVEIS); ne = estimado por média e desvio; nd = dias com consumo na janela. */
   np?: number[]; ne?: 1; nd?: number;
   /** ADU calculado pela carteira (sem DAF e sem ADU fixa) e ADU fixa usada na rodada (sem DAF), se houver. */
@@ -113,7 +114,7 @@ export function toAppRow(r: PilotRow): AppRow {
     err: r.erro ?? '',
     pl: it.planejador ?? '', po: r.perfilOrigem ?? '', alt: r.alterados ?? [],
     lt: [it.ltFab, it.ltNest, it.ltTerc, it.cicloDdmrp, it.tem, it.pep, it.ltPmp].map(r2),
-    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : 'd', ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null,
+    pf: r.erro ? [] : pfOf(r), tx: r2(r.taxaVariabilidade ?? 0), vo: r.varOrigem === 'consumo' ? 'c' : r.varOrigem === 'composta' ? 'm' : 'd', ...(r.consumo?.dias != null ? { am: r.consumo.dias } : {}), ac: r2(r.aduCalc ?? 0), fx: r.aduFixa ?? null, ...(r.terc ? { tc: 1 as const } : {}), cm: r.consumo ? [r2(r.consumo.media), r2(r.consumo.desvio)] : null,
     ...(r.necessidade ? { nd: r.necessidade.dias, ...(r.necessidade.k ? { np: r.necessidade.k.map((x) => Math.ceil(x * 100) / 100) } : {}), ...(r.necessidade.estimado ? { ne: 1 as const } : {}) } : {}),
     pu: r.preco ?? 0, op: r.ordens ? r2(r.ordens.op) : null, opd: r.ordens ? r2(r.ordens.opDD) : null, oc: r.ordens ? r2(r.ordens.oc) : null,
     na: r2(r.atrasos?.nip ?? 0), opa: r.atrasos?.op == null ? null : r2(r.atrasos.op), oca: r.atrasos?.oc == null ? null : r2(r.atrasos.oc),
@@ -199,7 +200,7 @@ export function chunkRows(rows: AppRow[], maxBytes = 200_000): AppRow[][] {
 
 function pfOf(r: PilotRow): number[] {
   const g = r.perfil;
-  return g ? [g.dltLimInf, g.dltLimSup, g.dltS, g.dltM, g.dltL, g.varLimInf, g.varLimSup, g.varL, g.varM, g.varH] : [];
+  return g ? [g.dltLimInf, g.dltLimSup, g.dltS, g.dltM, g.dltL, g.varLimInf, g.varLimSup, g.varL, g.varM, g.varH, g.amostras ?? AMOSTRAS_PADRAO] : [];
 }
 
 /* ---------------- análise de impacto em valor ---------------- */

@@ -31,7 +31,7 @@ export function necessidade(r: AppRow, nivel: number): { k: number; fonte: 'diar
   if (r.err || !(r.toy > r.tor)) return null;
   if (r.np) return { k: noNivel(r.np, nivel), fonte: r.ne ? 'estimado' : 'diario' };
   if (r.nd != null) return null; // há consumo diário, mas com poucos dias de consumo
-  if (r.vo !== 'c' || !r.cm || !(r.cm[0] > 0) || r.tx > CV_MAX_EST) return null;
+  if (!(r.vo === 'c' || r.vo === 'm') || !r.cm || !(r.cm[0] > 0) || r.tx > CV_MAX_EST) return null;
   const c = r.td === 'UTIL' ? 7 / 5 : 1;
   return { k: necessidadeEstimada({ media: r.cm[0], desvio: r.cm[1], dlt: r.dlt * c, verde: Math.max(r.moq, r.cm[0] * c * r.cd) }, [nivel])[0], fonte: 'estimado' };
 }
@@ -63,7 +63,7 @@ function camadas(r: AppRow, p: FactorProfile) {
 }
 /** Consumo por dia corrido: o real do consumo.xlsx; sem ele, a ADU da carteira. */
 export function consumoDia(r: AppRow): { q: number; fonte: 'real' | 'adu' } {
-  if (r.vo === 'c' && r.cm && r.cm[0] > 0) return { q: r.cm[0], fonte: 'real' };
+  if (r.cm && r.cm[0] > 0) return { q: r.cm[0], fonte: 'real' };
   return { q: r.adu * (r.td === 'UTIL' ? 5 / 7 : 1), fonte: 'adu' };
 }
 export interface TransItem {
@@ -155,10 +155,10 @@ export function calibraGrupos(rows: AppRow[], cfg: Pick<Config, 'base' | 'matriz
     const av = avaliar(itens, atual), ap = p && avaliar(itens, p.perfil);
     const atinge = !!ap && ap.prot + 1e-9 >= meta.itens;
     let adu = 0, cons = 0;
-    for (const r of rs) if (r.vo === 'c' && r.cm && r.cm[0] > 0 && r.pu > 0) { adu += r.adu / (r.daf || 1) * r.pu; cons += r.cm[0] * (r.td === 'UTIL' ? 7 / 5 : 1) * r.pu; }
+    for (const r of rs) if (r.cm && r.cm[0] > 0 && r.pu > 0) { adu += r.adu / (r.daf || 1) * r.pu; cons += r.cm[0] * (r.td === 'UTIL' ? 7 / 5 : 1) * r.pu; }
     const sit = situacao(av, ap, atinge, meta.itens);
     const novo: GrupoCal = {
-      key, u, t, pl, rows: rs, atual, av, prop: p?.perfil ?? null, ap, atinge, escala, sit,
+      key, u, t, pl, rows: rs, atual, av, prop: p ? { ...p.perfil, amostras: atual.amostras } : null, ap, atinge, escala, sit,
       concentra: Math.max(av.cl.L, av.cl.M, av.cl.H) / rs.length, aduCons: cons > 0 ? adu / cons : null,
       estimados: rs.filter((r) => necessidade(r, meta.nivel)?.fonte === 'estimado').length,
       fisico: rs.reduce((a, r) => a + r.est * (r.pu > 0 ? r.pu : 0), 0),
@@ -177,10 +177,10 @@ export const resumoCal = (l: GrupoCal[]): ResumoCal => {
   return o;
 };
 
-const FC: Array<keyof FactorProfile> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
+const FC: Array<Exclude<keyof FactorProfile, 'amostras'>> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
 /** Matriz de perfis com a proposta aplicada aos planejadores escolhidos; os outros não mudam. */
 export function aplicaProposta(matriz: MatrixProfile[], gs: GrupoCal[]): MatrixProfile[] {
-  const novo = new Map(gs.filter((x) => x.prop).map((x) => [x.key, { unidade: x.u, tipoMaterial: x.t, planejador: x.pl, ...Object.fromEntries(FC.map((f) => [f, x.prop![f]])) } as MatrixProfile]));
+  const novo = new Map(gs.filter((x) => x.prop).map((x) => [x.key, { unidade: x.u, tipoMaterial: x.t, planejador: x.pl, ...(x.atual.amostras != null ? { amostras: x.atual.amostras } : {}), ...Object.fromEntries(FC.map((f) => [f, x.prop![f]])) } as MatrixProfile]));
   const out = matriz.map((m) => { const k = matrixKey(m.unidade, m.tipoMaterial, m.planejador), n = novo.get(k); novo.delete(k); return n ? { ...m, ...n } : m; });
   return [...out, ...novo.values()];
 }
@@ -214,12 +214,12 @@ export function ordenaCal(l: GrupoCal[], k: OrdemCal, d: number): GrupoCal[] {
 }
 
 export interface MudancaVar { comparados: number; subiram: number; desceram: number }
-/** Itens que trocaram de classe de variabilidade desde a rodada anterior, com as faixas atuais e só pelo consumo real. */
+/** Itens que trocaram de classe de variabilidade desde a rodada anterior, com as faixas atuais. Só compara quando a variabilidade das duas rodadas saiu da mesma conta. */
 export function mudancaVar(rows: AppRow[], antes: Map<string, AppRow>, p: (r: AppRow) => FactorProfile | undefined): MudancaVar {
   const o: MudancaVar = { comparados: 0, subiram: 0, desceram: 0 }, ord = { L: 0, M: 1, H: 2 };
   for (const r of rows) {
     const a = antes.get(r.m), f = p(r);
-    if (!a || !f || r.vo !== 'c' || a.vo !== 'c') continue;
+    if (!a || !f || !r.vo || r.vo === 'd' || a.vo !== r.vo) continue;
     o.comparados++;
     const d = ord[classeVar(r.tx, f)] - ord[classeVar(a.tx, f)];
     if (d > 0) o.subiram++; else if (d < 0) o.desceram++;

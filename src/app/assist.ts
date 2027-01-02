@@ -129,7 +129,7 @@ export function detalhe(rows: AppRow[], dec: Map<string, Decision>, m: string) {
   const dm = r.dm.slice(0, 40);
   return {
     ...itemCurto(r, dec.get(r.m)), familia: r.fam, umb: r.umb, moq: r.moq, ciclo_dias: r.cd, data_entrega: r.de,
-    origem_perfil: r.po, taxa_variabilidade: r2(r.tx), origem_variabilidade: r.vo === 'c' ? 'consumo 90 dias' : r.vo === 'd' ? 'carteira' : null,
+    origem_perfil: r.po, taxa_variabilidade: r2(r.tx), origem_variabilidade: r.vo === 'c' ? 'consumo 90 dias' : r.vo === 'm' ? 'consumo 90 dias + demanda futura (poucos dias com consumo)' : r.vo === 'd' ? 'carteira' : null,
     adu_calculado: r.ac ?? null, terceirizado: !!r.tc, motivo_decisao: dec.get(r.m)?.mot ?? null,
     ordens_abertas: (r.od ?? []).slice(0, 25).map(([k, n, d, qq, x]) => ({ tipo: k === 'N' ? 'NIP' : k === 'P' ? 'OP' : 'OC', numero: n, entrega: d, qtd: qq, obs: x })),
     demanda_horizonte_adu: dm,

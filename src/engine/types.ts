@@ -8,6 +8,8 @@ export interface GroupProfile {
   dltLimInf: number; // DLT <= isto = S
   dltLimSup: number; // DLT > isto = L
   dltS: number; dltM: number; dltL: number;
+  /** Parcela mínima dos dias da janela com consumo (0 a 1) para a variabilidade sair só do consumo; abaixo, compõe com a demanda. Ausente = padrão. */
+  amostras?: number;
 }
 
 /** Entradas de um item já consolidadas (mestre + ajustes manuais + demanda/posição). */

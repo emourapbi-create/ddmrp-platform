@@ -68,7 +68,7 @@ export function ItemDrawer({ r, ctx, onClose }: { r: AppRow; ctx: Ctx; onClose: 
             <div><dt>Estoque</dt><dd>{nf.format(r.est)}</dd></div>
             <div><dt>NIPs abertas</dt><dd>{nf.format(r.ab)}</dd></div>
             <div><dt>Cobertura</dt><dd>{r.adu > 0 ? `${nf.format(r.est / r.adu)} dias` : '·'}</dd></div>
-            <div><dt>Taxa de variabilidade</dt><dd title={r.vo === 'c' && r.cm ? `Consumo real de 90 dias: média ${nf.format(r.cm[0])}, desvio ${nf.format(r.cm[1])} por dia` : 'Sem consumo nos últimos 90 dias: desvio ÷ ADU da carteira'}>{nf.format(r.tx)} <small class="note">{r.vo === 'c' ? 'consumo 90 d' : r.vo === 'd' ? 'carteira' : ''}</small></dd></div>
+            <div><dt>Taxa de variabilidade</dt><dd title={r.vo === 'm' ? `Só ${r.am} dos últimos 90 dias tiveram consumo, menos que o mínimo de ${nf.format((r.pf[10] ?? 0.3) * 100)}%: junta o consumo com a demanda do horizonte da ADU` : r.vo === 'c' && r.cm ? `Consumo real de 90 dias: média ${nf.format(r.cm[0])}, desvio ${nf.format(r.cm[1])} por dia` : 'Sem consumo nos últimos 90 dias: desvio ÷ ADU da carteira'}>{nf.format(r.tx)} <small class="note">{r.vo === 'c' ? 'consumo 90 d' : r.vo === 'm' ? 'consumo + demanda' : r.vo === 'd' ? 'carteira' : ''}</small></dd></div>
             <div><dt>Perfil de buffer</dt><dd>{r.po === 'item' ? 'do item' : r.po === 'planejador' ? `do planejador ${r.pl}` : r.po ? 'da unidade' : '·'}</dd></div>
           </dl>
           {r.alt.length > 0 && <p class="note">Alterado no cadastro: {r.alt.map((k) => LBL[k] ?? k).join(', ')}.</p>}

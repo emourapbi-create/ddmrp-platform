@@ -3,14 +3,14 @@
  */
 import {
   aduFromDemand, buildItemMaster, calcBuffer, dailyDemand, explosionFactors, horizonDays,
-  nipsByItem, resolveDemandParams, stockByItem, applyItemParams, resolveProfile,
+  nipsByItem, resolveDemandParams, stockByItem, applyItemParams, resolveProfile, AMOSTRAS_PADRAO,
   MIN_DIAS_CONSUMO, necessidadeDiaria, necessidadeEstimada,
   type MasterData, type MatrixProfile, type ProfileSource, matrixKey,
   type AjusteRow, type BomRow, type BufferResult, type CadastroRow, type DafRow, type GroupProfile,
   type ItemMaster, type NipRow, type OrderLine, type StockRow,
 } from '../engine';
 import type { OrdensAbertas } from './loaders';
-import { variabilidadeConsumo } from './bigsheet';
+import { cvComposto, variabilidadeConsumo } from './bigsheet';
 import { dedupCadastro, statusOk, tercPorEstrutura } from './regras';
 
 export interface PilotInputs {
@@ -58,14 +58,14 @@ export interface PilotRow extends BufferResult {
   nipsLista: Array<{ n: string; d: string; q: number }>;
   /** Quantidade com data de entrega antes da data de referência (NIPs, OPs, OCs); OP/OC null sem relatórios de ordens. */
   atrasos: { nip: number; op: number | null; oc: number | null };
-  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias) ou carteira (sem consumo no período / sem arquivo). */
-  varOrigem: 'consumo' | 'carteira';
+  /** De onde veio a taxa de variabilidade: consumo real (CV de 90 dias), consumo composto com a demanda (poucos dias de consumo) ou carteira (sem consumo no período / sem arquivo). */
+  varOrigem: 'consumo' | 'composta' | 'carteira';
   /** ADU calculado pela carteira (sem DAF) e ADU fixa usada no lugar dele (null se não houver). */
   aduCalc: number; aduFixa: number | null;
   /** Terceirizado pela estrutura (filho imediato na lista); null sem lista. */
   terc: boolean | null;
   /** Média e desvio diários do consumo real na janela (null sem arquivo de consumo). */
-  consumo: { media: number; desvio: number } | null;
+  consumo: { media: number; desvio: number; dias?: number } | null;
   /** Vermelho ÷ amarelo exigido pelo consumo real em cada nível (k null = poucos dias de consumo); ausente sem consumo diário. */
   necessidade?: { k: number[] | null; dias: number; estimado: boolean };
   erro?: string;
@@ -83,7 +83,8 @@ export interface BaseItem {
   est: number; nips: number;
   nl: Array<{ n: string; d: string; q: number }>;
   ord: OrdensAbertas | null;
-  cons: { media: number; desvio: number; cv: number | null } | null;
+  /** dias = dias com consumo na janela de n dias; ausente nas bases gravadas sem o consumo diário. */
+  cons: { media: number; desvio: number; cv: number | null; dias?: number; n?: number } | null;
   terc: boolean | null;
   /** Consumo real diário na janela da calibração: [dia da janela, qtd], só dias com consumo; ausente sem arquivo. */
   cd?: Array<[number, number]>;
@@ -174,7 +175,12 @@ export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
     const rp = resolveProfile(it.unidade, it.tipoMaterial, it.planejador ?? '', grupos, planners, ip?.perfil);
     const g = rp?.perfil;
     const vc = bi.cons;
-    const varOrigem: 'consumo' | 'carteira' = vc && vc.cv != null ? 'consumo' : 'carteira';
+    // Poucos dias com consumo: a variabilidade sai do consumo e da demanda do horizonte juntos. Sem demanda, não há o que compor.
+    let cvItem = vc?.cv ?? null, varOrigem: 'consumo' | 'composta' | 'carteira' = cvItem != null ? 'consumo' : 'carteira';
+    if (cvItem != null && vc!.dias != null && vc!.n && serie.length && vc!.dias < (g?.amostras ?? AMOSTRAS_PADRAO) * vc!.n - 1e-9) {
+      cvItem = cvComposto({ media: vc!.media, desvio: vc!.desvio, n: vc!.n }, demandaCorrida(hoje, horizontes.get(hk)!, byDay!, inp.bloqueados));
+      varOrigem = 'composta';
+    }
     const base0 = { item: it, estoque: e, nips: n, daf: p.daf, diasDemanda: p.diasDemanda, tipoDia: p.tipoDia, dataEntrega, serie, perfilOrigem: rp?.origem, perfil: g, alterados, preco: inp.custo?.get(it.material) ?? 0,
       ordens: bi.ord, nipsLista: bi.nl,
       atrasos: {
@@ -182,17 +188,31 @@ export function computeBase(base: PilotBase, inp: PilotParams): PilotRow[] {
         op: bi.ord ? bi.ord.lista.reduce((s, x) => s + (x.k === 'OP' && atrasada(x.d) ? x.q : 0), 0) : null,
         oc: bi.ord ? bi.ord.lista.reduce((s, x) => s + (x.k === 'OC' && atrasada(x.d) ? x.q : 0), 0) : null,
       },
-      varOrigem, aduCalc: a0.adu, aduFixa: fixa ?? null, terc: bi.terc, consumo: vc && { media: vc.media, desvio: vc.desvio } };
+      varOrigem, aduCalc: a0.adu, aduFixa: fixa ?? null, terc: bi.terc, consumo: vc && { media: vc.media, desvio: vc.desvio, ...(vc.dias != null ? { dias: vc.dias } : {}) } };
     if (!(dltDias > 0)) { out.push({ ...base0, erro: 'DLT zero: item sem lead time (fica fora do cálculo)' } as PilotRow); continue; }
     if (!g) { out.push({ ...base0, erro: `Sem perfil de grupo para ${it.unidade} / ${it.tipoMaterial}` } as PilotRow); continue; }
     const b = calcBuffer({
       material: it.material, unidade: it.unidade, tipoMaterial: it.tipoMaterial,
       ltFab: it.ltFab, ltNest: it.ltNest, ltTerc: it.ltTerc, cicloDdmrp: it.cicloDdmrp, tem: it.tem, pep: it.pep, ltPmp: it.ltPmp,
       moq: it.moq, loteMultiplo: it.loteMultiplo, cicloDesejado: it.cicloDesejado,
-      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: varOrigem === 'consumo' ? vc!.cv! : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
+      mediaCarteira: a.adu, mediaConsumo: 0, desvCarteira: a.desvio, desvConsumo: 0, daf: p.daf, taxaVar: cvItem != null ? cvItem : fixa != null ? (a0.adu > 0 ? a0.desvio / a0.adu : 0) : undefined,
       estoque: e, ordensAbertas: n, demandaQualificada: 0,
     }, g);
     out.push({ ...b, ...base0, ...(base.janela && bi.cd ? { necessidade: necessidadeItem(bi.cd, base.janela, dltDias, p.tipoDia, it.moq, it.cicloDesejado) } : {}) });
+  }
+  return out;
+}
+
+/**
+ * Demanda do horizonte do ADU dia a dia, em dias corridos como o consumo: fim de semana vale zero e dia bloqueado do calendário sai.
+ * Só entra a demanda dos dias do horizonte, a mesma do ADU.
+ */
+export function demandaCorrida(hoje: Date, horizonte: string[], byDay: Map<string, number>, bloqueados: Set<string>): number[] {
+  const hz = new Set(horizonte), fim = horizonte[horizonte.length - 1], out: number[] = [];
+  for (let t = hoje.getTime() + 86_400_000; fim; t += 86_400_000) {
+    const k = new Date(t).toISOString().slice(0, 10);
+    if (k > fim) break;
+    if (!bloqueados.has(k)) out.push(hz.has(k) ? Math.max(0, byDay.get(k) ?? 0) : 0);
   }
   return out;
 }
@@ -219,7 +239,7 @@ export function packBase(b: PilotBase): unknown[][] {
       x.dem.flatMap(([k, q]) => [Math.round((Date.parse(k + 'T00:00:00Z') - t0) / 86_400_000), q]),
       x.est, x.nips, x.nl.flatMap((y) => [y.n, y.d, y.q]),
       x.ord ? [x.ord.op, x.ord.opDD, x.ord.oc, x.ord.lista.flatMap((o) => [o.k, o.n, o.d, o.q, o.x])] : null,
-      x.cons ? [x.cons.media, x.cons.desvio, x.cons.cv] : null, x.terc == null ? null : x.terc ? 1 : 0,
+      x.cons ? [x.cons.media, x.cons.desvio, x.cons.cv, ...(x.cons.dias != null ? [x.cons.dias, x.cons.n] : [])] : null, x.terc == null ? null : x.terc ? 1 : 0,
       ...(b.janela && x.cd ? [[b.janela, ...x.cd.flatMap(([i, q]) => [i, Math.round(q * 1000) / 1000])]] : [])];
   });
 }
@@ -235,7 +255,7 @@ export function unpackBase(hoje: string, rows: any[][]): PilotBase {
       dem: groups(r[14] ?? [], 2, (g) => [day(g[0]), g[1]] as [string, number]),
       est: r[15], nips: r[16], nl: groups(r[17] ?? [], 3, (g) => ({ n: g[0], d: g[1], q: g[2] })),
       ord: r[18] ? { op: r[18][0], opDD: r[18][1], oc: r[18][2], lista: groups(r[18][3] ?? [], 5, (g) => ({ k: g[0], n: g[1], d: g[2], q: g[3], x: g[4] })) } : null,
-      cons: r[19] ? { media: r[19][0], desvio: r[19][1], cv: r[19][2] } : null,
+      cons: r[19] ? { media: r[19][0], desvio: r[19][1], cv: r[19][2], ...(r[19][3] != null ? { dias: r[19][3], n: r[19][4] } : {}) } : null,
       terc: r[20] == null ? null : !!r[20],
       ...(r[21] ? { cd: groups(r[21].slice(1), 2, (g) => [g[0], g[1]] as [number, number]) } : {}),
     })),

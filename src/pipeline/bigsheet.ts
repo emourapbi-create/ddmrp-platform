@@ -145,10 +145,20 @@ export async function parseConsumoStream(data: ArrayBuffer | Uint8Array, desde: 
 }
 
 /** Média, desvio (populacional) e coeficiente de variação do consumo diário nos dias informados (sem consumo = 0; saldo negativo do dia = 0). */
-export function variabilidadeConsumo(byDay: Map<string, number> | undefined, dias: string[]): { media: number; desvio: number; cv: number | null } {
+export function variabilidadeConsumo(byDay: Map<string, number> | undefined, dias: string[]): { media: number; desvio: number; cv: number | null; dias: number; n: number } {
   const vals = dias.map((k) => Math.max(0, byDay?.get(k) ?? 0));
   const n = vals.length || 1;
   const media = vals.reduce((a, b) => a + b, 0) / n;
   const desvio = Math.sqrt(vals.reduce((a, v) => a + (v - media) ** 2, 0) / n);
-  return { media, desvio, cv: media > 0 ? desvio / media : null };
+  return { media, desvio, cv: media > 0 ? desvio / media : null, dias: vals.filter((v) => v > 0).length, n };
+}
+/**
+ * Pouco histórico (Eduardo, 02/01/2027): junta numa só série o consumo diário da janela e a demanda diária futura e calcula o CV
+ * sobre ela. O consumo entra pela média, pelo desvio e pelo número de dias, que bastam para somar as duas partes.
+ */
+export function cvComposto(c: { media: number; desvio: number; n: number }, demanda: number[]): number | null {
+  const n = c.n + demanda.length, soma = c.media * c.n + demanda.reduce((a, b) => a + b, 0);
+  if (!(soma > 0)) return null;
+  const q = c.n * (c.desvio ** 2 + c.media ** 2) + demanda.reduce((a, b) => a + b * b, 0), m = soma / n;
+  return Math.sqrt(Math.max(0, q / n - m * m)) / m;
 }

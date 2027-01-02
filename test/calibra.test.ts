@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { NIVEIS, atendimento, avaliar, calibrar, cortesDlt, necessidadeDiaria, necessidadeEstimada, noNivel, type FactorProfile } from '../src/engine';
 import { LIM_META, aplicaProposta, aplicavel, calibraGrupos, lerPct, metaDe, mudancaVar, necessidade, juntaTransicao, ordenaCal, quantil, resumoCal, somaTransicao, transicaoItem, verifica } from '../src/app/calibra';
 import type { AppRow } from '../src/app/model';
-import { computeBase, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
+import { cvComposto, variabilidadeConsumo } from '../src/pipeline/bigsheet';
+import { computeBase, demandaCorrida, packBase, prepareBase, unpackBase } from '../src/pipeline/run';
 
 const pf: FactorProfile = { dltLimInf: 5, dltLimSup: 20, dltS: 0.7, dltM: 0.5, dltL: 0.3, varLimInf: 0.3, varLimSup: 0.7, varL: 0.3, varM: 0.5, varH: 0.7 };
 const cfg = { base: [{ unidade: 'A', tipoMaterial: 'MANUFATURADO', ...pf }], matriz: [], calib: [] } as any;
@@ -167,5 +168,48 @@ describe('transição: primeira rodada com a proposta', () => {
     const [a, b] = ['505', '506'].map((p) => gs.find((g) => g.pl === p)!.tr), t = juntaTransicao([a, b]);
     expect(a.d1).toBe(a.d0); expect(a.d0).toBeGreaterThan(0); expect(t.d1).toBe(a.d1 + b.d1); expect(t.n1).toBe(a.n1 + b.n1);
     expect(quantil([1, 2, 3, 4], 0.5)).toBe(2); expect(quantil([1, 2, 3, 4], 0.9)).toBe(4); expect(quantil([], 0.5)).toBe(null);
+  });
+});
+
+describe('variabilidade com pouco histórico (Eduardo, 02/01/2027)', () => {
+  const hoje = new Date('2026-12-17T00:00:00Z'), dia = (n: number) => new Date(+hoje - n * 86_400_000).toISOString().slice(0, 10);
+  const tipos = ['MATERIA-PRIMA', 'MANUFATURADO', 'TERCERIZADO', 'PRODUTO-PRONTO', 'CONSUMIVEL'];
+  const roda = (diasCons: number, o: { matriz?: any[]; dem?: any[]; corta?: boolean } = {}) => {
+    const cons = new Map([['M', new Map(Array.from({ length: diasCons }, (_, i) => [dia(3 * i + 1), 10 + i] as [string, number]))]]);
+    const cad: any = { material: 'M', descricao: 'x', unidade: 'A', familia: '', tmat: 'ZHAL', tipSupr: 'E', umb: 'PC', tem: 0, pep: 0, moq: 0, loteMultiplo: 0, planejador: '505', status: '03', validade: '' };
+    const aj: any = { calcular: 'DDMRP', material: 'M', tipoMaterial: 'MANUFATURADO', ltFab: 10, ltNest: 0, ltTerc: 0, cicloDdmrp: 0, ltPmp: 0, cicloDesejado: 5, diasDemanda: 10, tipoDia: 'UTIL' };
+    const b = prepareBase({ hoje, cadastro: [cad], ajustes: [aj], estrutura: [], carteira: o.dem ?? [{ material: 'M', data: new Date('2026-12-18T00:00:00Z'), qtd: 20 }, { material: 'M', data: new Date('2026-12-22T00:00:00Z'), qtd: 30 }] as any, estoque: [], kanban: new Map() as any, nips: [], consumo: cons, consumoDesde: dia(120) });
+    const v = unpackBase(b.hoje, JSON.parse(JSON.stringify(packBase(b))).map((r: any[]) => (o.corta ? [...r.slice(0, 19), r[19].slice(0, 3), r[20]] : r)));
+    return computeBase(v, { ajustes: [aj], grupos: [], daf: new Map(), bloqueados: new Set(['2026-12-25']), master: { base: tipos.map((tipoMaterial) => ({ unidade: 'A', tipoMaterial, ...pf })), matriz: o.matriz ?? [], itens: new Map() } } as any)[0];
+  };
+  const linha = (planejador: string, amostras: number) => ({ unidade: 'A', tipoMaterial: 'MANUFATURADO', planejador, ...pf, amostras });
+  it('a conta pelas somas é igual ao CV da série inteira, consumo e demanda juntos', () => {
+    const c = Array.from({ length: 90 }, (_, i) => (i % 9 ? 0 : 12 + i)), d = [0, 5, 0, 30, 8], m = new Map(c.map((q, i) => [`d${i}`, q]));
+    const todos = [...c, ...d], md = todos.reduce((a, b) => a + b) / 95, dp = Math.sqrt(todos.reduce((a, x) => a + (x - md) ** 2, 0) / 95);
+    expect(cvComposto(variabilidadeConsumo(m, c.map((_, i) => `d${i}`)), d)).toBeCloseTo(dp / md, 9);
+    expect(cvComposto({ media: 0, desvio: 0, n: 90 }, [0])).toBeNull();
+  });
+  it('compõe com menos de 27 dias de consumo em 90; com 27 usa só o consumo', () => {
+    const a = roda(26), b = roda(27);
+    expect(a.varOrigem).toBe('composta'); expect(a.consumo!.dias).toBe(26); expect(a.taxaVariabilidade).not.toBeCloseTo(a.consumo!.desvio / a.consumo!.media, 6);
+    expect(b.varOrigem).toBe('consumo'); expect(b.taxaVariabilidade).toBeCloseTo(b.consumo!.desvio / b.consumo!.media, 9);
+  });
+  it('o mínimo é do planejador na unidade e no desacoplamento, e o de outro planejador não interfere', () => {
+    expect(roda(20, { matriz: [linha('505', 0.2)] }).varOrigem).toBe('consumo');
+    expect(roda(20, { matriz: [linha('506', 0.2)] }).varOrigem).toBe('composta');
+    expect(roda(30, { matriz: [linha('505', 0.5)] }).varOrigem).toBe('composta');
+  });
+  it('sem consumo usa a carteira, sem demanda usa o consumo, e base antiga sem contagem de dias não compõe', () => {
+    expect(roda(0).varOrigem).toBe('carteira'); expect(roda(10, { dem: [] }).varOrigem).toBe('consumo');
+    expect(roda(10, { corta: true }).varOrigem).toBe('consumo');
+  });
+  it('a demanda entra em dias corridos: fim de semana zero, dia bloqueado fora e só a demanda do horizonte', () => {
+    const dem = new Map([['2026-12-18', 20], ['2026-12-19', 99], ['2026-12-22', 30]]);
+    expect(demandaCorrida(hoje, ['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-24'], dem, new Set(['2026-12-23']))).toEqual([20, 0, 0, 0, 30, 0]);
+  });
+  it('aplicar a proposta da calibração mantém o mínimo do planejador', () => {
+    const matriz = [{ unidade: 'A', tipoMaterial: 'MANUFATURADO', planejador: '505', ...pf, amostras: 0.4 }];
+    const gs = calibraGrupos(grupo({ np: np4(1.2, 1.3, 1.4, 1.5), tx: 1.5 }), { ...cfg, matriz }, meta);
+    expect(aplicaProposta(matriz, gs)[0].amostras).toBe(0.4); expect(aplicaProposta([], gs)[0].amostras).toBe(0.4);
   });
 });

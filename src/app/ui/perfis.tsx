@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { completaMatriz, matrixKey, sameProfile, validaPerfil, type FactorProfile, type GroupProfile, type MatrixProfile } from '../../engine';
+import { AMOSTRAS_PADRAO, completaMatriz, matrixKey, sameProfile, validaPerfil, type FactorProfile, type GroupProfile, type MatrixProfile } from '../../engine';
 import type { Ctx } from './ctx';
 import { nf0, remember, remembered } from './parts';
 
@@ -12,6 +12,7 @@ const ORDEM = ['MATERIA-PRIMA', 'TERCERIZADO', 'MANUFATURADO', 'PRODUTO-PRONTO',
 const pick = (p: FactorProfile): FactorProfile => ({
   dltLimInf: p.dltLimInf, dltLimSup: p.dltLimSup, dltS: p.dltS, dltM: p.dltM, dltL: p.dltL,
   varLimInf: p.varLimInf, varLimSup: p.varLimSup, varL: p.varL, varM: p.varM, varH: p.varH,
+  amostras: p.amostras ?? AMOSTRAS_PADRAO,
 });
 
 /** Cadastro dos perfis de buffer: padrão por unidade × ponto de desacoplamento e a matriz por planejador. */
@@ -122,6 +123,7 @@ export function BandView({ p, ref0 }: { p: FactorProfile; ref0?: FactorProfile }
         <span class={`seg s2 ${d('varM')}`}>média <b>{nf.format(p.varM)}</b></span>
         <span class={`seg s3 ${d('varLimSup')} ${d('varH')}`}>acima de {nf.format(p.varLimSup)} <b>{nf.format(p.varH)}</b></span>
       </div>
+      <p class={`note bam ${ref0 && (ref0.amostras ?? AMOSTRAS_PADRAO) !== (p.amostras ?? AMOSTRAS_PADRAO) ? 'diff' : ''}`}>Com menos de <b>{nf.format((p.amostras ?? AMOSTRAS_PADRAO) * 100)}%</b> dos dias com consumo, a variabilidade junta a demanda.</p>
     </div>
   );
 }
@@ -131,7 +133,7 @@ function BandEditor({ value, titulo, onSave, onCancel, onReset, replicar, person
   value: FactorProfile; titulo: string; onSave: (v: FactorProfile, replicar: boolean) => void; onCancel: () => void; onReset?: () => void;
   replicar?: number; personalizados?: number;
 }) {
-  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(pick(value)).map(([k, x]) => [k, String(x)])));
+  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(pick(value)).map(([k, x]) => [k, k === 'amostras' ? String(Math.round((x as number) * 1000) / 10).replace('.', ',') : String(x)])));
   const [rep, setRep] = useState(true);
   const [err, setErr] = useState('');
   const inp = (k: keyof FactorProfile, label: string) => (
@@ -140,6 +142,7 @@ function BandEditor({ value, titulo, onSave, onCancel, onReset, replicar, person
   const submit = () => {
     const out: Record<string, number> = {};
     for (const [k, s] of Object.entries(v)) { const n = Number(s.trim().replace(',', '.')); if (s.trim() === '' || !Number.isFinite(n)) { setErr('Preencha todos os campos com números.'); return; } out[k] = n; }
+    out.amostras = Math.round(out.amostras * 10) / 1000;
     const e = validaPerfil(out); if (e) { setErr(e); return; }
     onSave(out as unknown as FactorProfile, rep);
   };
@@ -153,10 +156,11 @@ function BandEditor({ value, titulo, onSave, onCancel, onReset, replicar, person
         <div class="erow"><span class="z s3">Longo</span> DLT acima de {inp('dltLimSup', 'DLT longo acima de')} dias, fator {inp('dltL', 'LTF longo')}</div>
       </fieldset>
       <fieldset>
-        <legend>Variabilidade (desvio ÷ ADU) e fator de variabilidade (VF)</legend>
+        <legend>Variabilidade (desvio ÷ média do consumo diário) e fator de variabilidade (VF)</legend>
         <div class="erow"><span class="z s1">Baixa</span> abaixo de {inp('varLimInf', 'Variabilidade baixa abaixo de')}, fator {inp('varL', 'VF baixa')}</div>
         <div class="erow"><span class="z s2">Média</span> entre os dois limites, fator {inp('varM', 'VF média')}</div>
         <div class="erow"><span class="z s3">Alta</span> acima de {inp('varLimSup', 'Variabilidade alta acima de')}, fator {inp('varH', 'VF alta')}</div>
+        <div class="erow"><span>Pouco histórico:</span> com menos de {inp('amostras', 'Mínimo de dias com consumo, em %')} % dos 90 dias com consumo, junta a demanda futura na conta</div>
       </fieldset>
       {replicar != null && (
         <label class="chk"><input type="checkbox" checked={rep} onChange={(e) => setRep((e.target as HTMLInputElement).checked)} />

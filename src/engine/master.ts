@@ -11,7 +11,9 @@ import type { TipoDia } from './demand';
 
 /** Faixas e fatores de um perfil, sem a chave. */
 export type FactorProfile = Omit<GroupProfile, 'unidade' | 'tipoMaterial'>;
-export const PROFILE_FIELDS: Array<keyof FactorProfile> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
+/** Padrão da parcela mínima de dias com consumo (Eduardo, 02/01/2027). */
+export const AMOSTRAS_PADRAO = 0.3;
+export const PROFILE_FIELDS: Array<Exclude<keyof FactorProfile, 'amostras'>> = ['dltLimInf', 'dltLimSup', 'dltS', 'dltM', 'dltL', 'varLimInf', 'varLimSup', 'varL', 'varM', 'varH'];
 
 /** Linha da matriz: perfil completo de um planejador MRP numa unidade e ponto de desacoplamento. */
 export interface MatrixProfile extends GroupProfile { planejador: string }
@@ -34,8 +36,8 @@ export function completaMatriz(
   return out;
 }
 
-/** Perfil igual nos dez campos? */
-export const sameProfile = (a: Partial<FactorProfile>, b: Partial<FactorProfile>) => PROFILE_FIELDS.every((f) => a[f] === b[f]);
+/** Perfil igual nos dez campos e no mínimo de amostras? */
+export const sameProfile = (a: Partial<FactorProfile>, b: Partial<FactorProfile>) => PROFILE_FIELDS.every((f) => a[f] === b[f]) && (a.amostras ?? AMOSTRAS_PADRAO) === (b.amostras ?? AMOSTRAS_PADRAO);
 
 /** Parâmetros do item que podem ser alterados no cadastro. Ausente = vale o valor do SAP / ajustes. */
 export interface ItemParams {
@@ -72,6 +74,7 @@ export function resolveProfile(
   if (!b) return null;
   const out = { unidade, tipoMaterial } as GroupProfile;
   for (const f of PROFILE_FIELDS) out[f] = b[f];
+  out.amostras = b.amostras ?? AMOSTRAS_PADRAO;
   let origem: ProfileSource = m ? 'planejador' : 'unidade';
   for (const f of PROFILE_FIELDS) {
     if (item && has(item[f])) { out[f] = item[f] as number; origem = 'item'; }
@@ -84,6 +87,7 @@ export function validaPerfil(p: Partial<FactorProfile>): string {
   for (const f of PROFILE_FIELDS) if (p[f] != null && (!has(p[f]) || (p[f] as number) < 0)) return `Valor inválido em ${f}.`;
   if (has(p.dltLimInf) && has(p.dltLimSup) && p.dltLimInf! > p.dltLimSup!) return 'O limite inferior de DLT passa do superior.';
   if (has(p.varLimInf) && has(p.varLimSup) && p.varLimInf! > p.varLimSup!) return 'O limite inferior de variabilidade passa do superior.';
+  if (p.amostras != null && !(p.amostras >= 0 && p.amostras <= 1)) return 'O mínimo de dias com consumo vai de 0 a 100%.';
   return '';
 }
 

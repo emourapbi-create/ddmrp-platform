@@ -80,10 +80,10 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
   const mud = useMemo(() => new Map(antes ? base.map((g) => [g.key, mudancaVar(g.rows, antes, () => g.atual)]) : []), [antes, base]);
 
   const t = useMemo(() => {
-    const o = { med: 0, itens: 0, p0: 0, p1: 0, e0: 0, e1: 0, fis: 0, est: 0, H: 0, L: 0, M: 0 };
+    const o = { med: 0, itens: 0, p0: 0, p1: 0, e0: 0, e1: 0, fis: 0, est: 0, comp: 0, H: 0, L: 0, M: 0 };
     for (const g of view) {
       const n = aplicavel(g) ? g.ap! : g.av;
-      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados; o.fis += g.fisico;
+      o.itens += g.av.itens; o.med += g.av.medidos; o.p0 += g.av.protegidos; o.p1 += n.protegidos; o.e0 += g.av.medio; o.e1 += n.medio; o.est += g.estimados; o.fis += g.fisico; o.comp += g.rows.filter((r) => r.vo === 'm').length;
       o.H += g.av.cl.H; o.M += g.av.cl.M; o.L += g.av.cl.L;
     }
     return o;
@@ -144,7 +144,7 @@ export function Calibracao({ ctx: c0 }: { ctx: Ctx }) {
           <div class="v-g"><span>Com a proposta</span><b title={brl0.format(t.e1)}>{brlC.format(t.e1)}</b><small>{sinalR(t.e1 - t.e0)} ante hoje</small></div>
         </div></div>
         <div class="vg"><h3>Variabilidade do consumo</h3><div class="vrow">
-          <div><span>Baixa · média · alta</span><b>{t.itens ? `${pct(t.L / t.itens)} · ${pct(t.M / t.itens)} · ${pct(t.H / t.itens)}` : '·'}</b><small>dos itens, nas faixas atuais</small></div>
+          <div><span>Baixa · média · alta</span><b>{t.itens ? `${pct(t.L / t.itens)} · ${pct(t.M / t.itens)} · ${pct(t.H / t.itens)}` : '·'}</b><small>dos itens, nas faixas atuais{t.comp > 0 && `; ${nf0.format(t.comp)} com pouco consumo juntam a demanda`}</small></div>
           <div><span>Mudaram de classe</span><b>{antes ? nf0.format(tm.s + tm.d) : '·'}</b><small>{antes ? `${nf0.format(tm.s)} subiram, ${nf0.format(tm.d)} desceram desde ${fd(ant!.hoje)}` : ant ? 'lendo a rodada anterior…' : 'sem rodada anterior'}</small></div>
         </div></div>
       </div>
